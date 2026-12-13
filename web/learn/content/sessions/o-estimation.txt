@@ -1,0 +1,292 @@
+id: o-estimation
+title: Numbers you can estimate with
+track: orient
+minutes: 50
+summary: Latency, memory, tokens, FLOPs and dollars: the handful of figures that make back-of-envelope answers work.
+goal: Turn "requests a day" into peak load, and "a 70B model" into GPUs
+goal: Explain why generating text is limited by memory bandwidth, not compute
+goal: Compare API and self-hosting costs, and name what a quick estimate leaves out
+
+::: brief
+A customer's head of support asks you:
+
+> "We have **2,000 support agents**. We want an assistant that answers their questions from our knowledge base. Our security team would prefer an **open 70B model on our own GPUs**. How many GPUs is that, and is it cheaper than an API?"
+
+You don't have a spreadsheet and you don't need one. In interviews and in customer meetings, the people who stand out turn vague questions into numbers in a couple of minutes, show their working, and know which number dominates.
+
+This session gives you a small set of figures worth memorising, and practice chaining them together.
+:::
+
+::: cold
+Gut feeling: how many 80 GB GPUs (H100 class) does it take to serve this assistant to 2,000 agents?
+[ ] 1
+[ ] 2 to 4
+[ ] 8 to 16
+[ ] 50 or more
+---
+For this load, the answer comes out at around **8 GPUs, plus spare capacity for failures**: a couple of 4-GPU replicas. The route there matters more than the number: requests a day → peak per second → tokens per second → replicas, and weights + KV cache → GPUs per replica.
+:::
+
+::: read title="The toolkit"
+**Method:** write the units down, round to one significant figure, work in powers of ten, and sanity-check the answer against something you know.
+
+**Time and traffic**
+
+| Figure | Value |
+|---|---|
+| Seconds in a day | 86,400 ≈ **10⁵** |
+| 1M requests a day | ≈ **12 per second** on average |
+| Peak vs average | **2–3×** the busy-hours average; office tools concentrate in ~8 hours |
+
+**Latency** (orders of magnitude)
+
+| Operation | Time |
+|---|---|
+| Main memory read | ~100 ns |
+| NVMe SSD random read | ~100 µs |
+| Round trip within a datacenter | ~0.5 ms |
+| Round trip Europe ↔ US East | ~80–100 ms |
+
+**Models and GPUs**
+
+| Figure | Value |
+|---|---|
+| Weights in memory | **parameters × bytes**: bf16 = 2 bytes, int8 = 1, int4 = 0.5 |
+| H100 (SXM) | 80 GB memory, ~3.35 TB/s bandwidth, ~1,000 TFLOP/s dense bf16 |
+| Forward pass | ≈ **2 × parameters** FLOPs per token |
+| Training | ≈ **6 × parameters × tokens** FLOPs |
+| Tokens | ~**¾ of a word** in English; a page ≈ 600–700 tokens |
+:::
+
+::: estimate answer=12 unit="requests per second" tol=1.4
+A service receives **1 million requests a day**, spread evenly. What is the average rate per second?
+---
+1,000,000 ÷ 86,400 ≈ **11.6 per second**. With 86,400 ≈ 10⁵: 10⁶ ÷ 10⁵ = 10, close enough.
+
+Worth memorising: **1M a day ≈ 12 a second**. Then 100M a day ≈ 1,200 a second, and so on.
+:::
+
+::: estimate answer=8 unit="requests per second (peak)" tol=1.5
+Back to the support assistant. **2,000 agents** each ask about **40 questions a day**. They work an **8-hour shift**, and the busiest hour runs at about **3×** the shift average.
+
+What is the peak rate, in requests per second?
+---
+80,000 questions a day. Over an 8-hour shift: 8 × 3,600 = 28,800 seconds, so 80,000 ÷ 28,800 ≈ **2.8 per second** on average during the shift. Peak ≈ 3 × 2.8 ≈ **8 per second**.
+
+Dividing by 86,400 instead would give 0.9 per second and a system that falls over every morning. Size for the peak of the hours people actually work.
+:::
+
+::: estimate answer=140 unit="GB" tol=1.3
+How much memory do the weights of a **70-billion-parameter** model take in **bf16**?
+---
+70 × 10⁹ parameters × 2 bytes = **140 GB**. In int8 that would be 70 GB, in int4 about 35 GB, at some cost in quality.
+:::
+
+::: choice title="GPUs per replica"
+The weights take 140 GB in bf16. How many 80 GB GPUs should one serving replica have?
+[x] 4
+  -> 320 GB in total: 140 GB of weights leaves about 180 GB for the KV cache, so you can batch many requests with long prompts. This is the usual shape for a 70B model.
+[~] 2
+  -> It technically fits: 160 GB is more than 140 GB. But it leaves about 20 GB for everything else, so only a handful of long requests fit at once, and throughput collapses. Viable if you quantize the weights to 8-bit.
+[ ] 1
+  -> 140 GB doesn't fit in 80 GB at bf16. You'd need about 4-bit quantization, and should measure the quality loss.
+[ ] 16
+  -> Far more than one replica needs. If you need more throughput, run more replicas rather than one huge one.
+---
+Weights are only part of the memory. Every request in flight keeps a **KV cache**: the keys and values of every token so far, for every layer. For a Llama-style 70B (80 layers, 8 key-value heads of size 128, bf16):
+
+2 (K and V) × 80 layers × 8 heads × 128 × 2 bytes ≈ **0.33 MB per token**
+
+so a 4,000-token request holds about **1.3 GB**. With 20 GB spare you can serve roughly 15 such requests at once; with 180 GB spare, over 100. You'll go deeper into this in the KV cache session.
+:::
+
+::: estimate answer=4.2 unit="ms per token" tol=1.6
+Why generating text is slow. To produce **each** new token, the GPU has to read **every weight** from memory once. Take a **7B model in bf16** on one H100 with **3.35 TB/s** of memory bandwidth, generating for one user at a time.
+
+What is the fastest it could produce one token, in milliseconds?
+---
+Weights: 7 × 10⁹ × 2 bytes = 14 GB. Reading 14 GB at 3.35 TB/s takes 14 ÷ 3,350 s ≈ **4.2 ms**, so at best about 240 tokens a second. Real systems reach maybe 60–80% of that.
+
+The compute needed is tiny by comparison: 2 × 7 × 10⁹ = 14 GFLOPs per token, which an H100 does in about 0.014 ms. One request at a time, generation is **limited by memory bandwidth, not compute**.
+:::
+
+::: choice title="So how do servers get throughput?"
+If each token needs every weight read from memory, how does a server reach thousands of tokens per second?
+[x] Batching: generate one token for many requests in the same pass, so each weight read from memory is used for all of them
+  -> The weight read is shared across the batch; the extra compute per request is small until you approach the compute limit. This is why throughput grows with batch size, and why KV-cache memory (how many requests fit at once) is the real limit.
+[ ] Faster clock speeds on newer GPUs
+  -> Compute was never the limit for a single request; memory bandwidth was.
+[ ] Caching the generated tokens so they don't have to be produced again
+  -> Every request generates new tokens. Caching helps with repeated prompt prefixes, not with generation itself.
+[~] Quantizing the weights so there is less to read
+  -> True and useful: int8 weights halve the bytes read per token. But batching is the main lever, and quantization works alongside it.
+---
+Keep this in mind: **one request is limited by bandwidth, a batch is limited by memory capacity, a huge batch is limited by compute.** Most serving decisions, from GPU choice to batch size to quantization, come back to this.
+:::
+
+::: estimate answer=8 unit="GPUs" tol=1.5
+Size the cluster. Each question sends about **3,000 input tokens** (retrieved documents plus the question) and gets about **300 output tokens**. Peak is **8 requests per second**.
+
+Assume benchmarks show one 4-GPU replica sustains about **1,500 output tokens per second** across all its concurrent requests, at acceptable latency. How many GPUs do you need for the peak, before adding spare capacity?
+---
+Peak output: 8 requests/s × 300 tokens = **2,400 tokens per second**. One replica gives 1,500, so you need 2 replicas (3,000 tokens/s), which is **8 GPUs**.
+
+Then add spare capacity: if one replica fails at peak, the other can't carry the load alone. A third replica, ideally in another availability zone, brings it to 12 GPUs. (The 1,500 figure is an assumption for this exercise; in practice you benchmark your model, serving engine and prompt lengths.)
+:::
+
+::: estimate answer=1080 unit="$ per day" tol=1.5
+Now the API route. Using illustrative prices of **$3 per million input tokens** and **$15 per million output tokens**, what do 80,000 questions a day cost? (3,000 input and 300 output tokens each.)
+---
+Input: 80,000 × 3,000 = 240M tokens → 240 × $3 = **$720**. Output: 80,000 × 300 = 24M tokens → 24 × $15 = **$360**. About **$1,080 a day**, roughly $32,000 a month.
+
+For comparison, 8 GPUs at an illustrative $3 per GPU-hour cost 8 × 3 × 24 = **$576 a day**, or about $860 with the spare replica. Prices vary a lot by provider, commitment and model, so treat the numbers as the shape of the trade-off rather than a quote.
+:::
+
+::: reasons title="What the quick comparison leaves out"
+On paper, self-hosting looks a bit cheaper: roughly $860 against $1,080 a day. Which considerations belong in an honest recommendation?
+[x] Engineering and on-call time to run the GPU cluster, the serving engine and upgrades
+  -> Often the largest cost. Even a fraction of an engineer's time can wipe out the gap.
+[x] The GPUs are paid for 24 hours a day, but the load is concentrated in an 8-hour shift
+  -> Utilisation is the self-hosting variable. An API charges only for tokens used; idle GPUs charge anyway, unless you scale down overnight.
+[x] Whether the open 70B model is good enough for this task compared with the API model
+  -> A cheaper wrong answer isn't cheaper. Measure both on the same eval set before deciding.
+[x] The security team's preference, and whether it is a hard requirement
+  -> If data really can't leave their environment, self-hosting (or an in-account managed endpoint) may be required whatever the cost. Find out whether it's a rule or a preference.
+[~] Most prompts share a long common prefix, so API prompt caching could cut input cost
+  -> True when prefixes repeat (system prompt, instructions). Here the retrieved documents differ per question, so the saving is real but partial.
+[!] GPUs are a one-off purchase, so after year one the cost drops to zero
+  -> Rented GPUs are an ongoing cost. Bought GPUs depreciate over a few years and need power, space and staff.
+[!] Self-hosting is always cheaper at scale
+  -> Only at high, steady utilisation and with a team to run it. Many organisations at large scale still use APIs.
+[o] Whether the serving code is written in Python or Go
+  -> Doesn't move the cost or quality picture.
+---
+A strong answer gives the number and then the caveats that could flip it: utilisation, people, quality and constraints. "Roughly comparable on raw cost, so the decision rests on the security requirement, model quality on our eval, and whether we can staff the cluster" is a better answer than either number alone.
+:::
+
+::: order title="From fastest to slowest"
+Put these in order, fastest first.
+[1] Read from main memory (RAM)
+  -> About 100 nanoseconds.
+[2] Random read from an NVMe SSD
+  -> About 100 microseconds: a thousand times slower than RAM.
+[3] Network round trip inside one datacenter
+  -> About half a millisecond.
+[4] Generating one token with a 70B model on 4 GPUs
+  -> Roughly 15–30 ms per token for one user, set by reading 140 GB of weights.
+[5] Network round trip from Europe to the US East Coast
+  -> About 80–100 ms, set by the speed of light in fibre.
+---
+The useful takeaway is the gaps. Network calls inside a datacenter are cheap compared with one generated token, and a cross-Atlantic round trip costs a few tokens' worth of time. That's why model latency usually dominates in LLM systems, and why you rarely need to optimise a 1 ms database call in them.
+:::
+
+::: flaw title="Check a colleague's estimate"
+A colleague wrote this sizing. Tap the lines with mistakes.
+[ ] 2,000 agents × 40 questions = 80,000 questions a day.
+[!] Average rate: 80,000 ÷ 86,400 ≈ 1 per second, so we size for 1 request per second.
+  -> Ignores the 8-hour shift and the busy hour. The peak is about 8 per second.
+[ ] Each question: about 3,000 input tokens and 300 output tokens.
+[!] 70B × 2 bytes = 140 GB, so 2 × 80 GB GPUs will serve it.
+  -> Weights fit, but leave about 20 GB for the KV cache: a few long requests at a time.
+[!] At about 1 ms per token, a 300-token answer takes 0.3 seconds.
+  -> Far too fast for a 70B model. On their two GPUs, reading 140 GB of weights takes about 20 ms per token at best, so a 300-token answer takes 6 seconds or more for one user.
+[ ] GPU cost: 2 GPUs × $3 per hour × 24 hours = $144 a day.
+---
+Each mistake makes self-hosting look cheaper and faster than it is. Wrong estimates are rarely random; they tend to lean towards what the author wants to be true. Check the averaging, the memory and the per-token time.
+:::
+
+::: estimate answer=58000 unit="GPU-hours" tol=2
+One more chain, since interviews love it. Roughly how many H100 GPU-hours does it take to **pretrain a 7B model on 2 trillion tokens**? Use training ≈ 6 × parameters × tokens FLOPs, and assume the GPUs sustain **40%** of their ~1,000 TFLOP/s.
+---
+6 × 7 × 10⁹ × 2 × 10¹² = 8.4 × 10²² FLOPs. Sustained rate: 0.4 × 10¹⁵ = 4 × 10¹⁴ FLOP/s. Time: 8.4 × 10²² ÷ 4 × 10¹⁴ ≈ 2.1 × 10⁸ GPU-seconds ≈ **58,000 GPU-hours**. That's about 2.5 days on 1,000 GPUs, or around $170,000 at $3 an hour.
+
+The 40% (model FLOPs utilisation) is the honest part: real training runs lose time to communication, memory traffic and restarts.
+:::
+
+::: read title="What to take away"
+Numbers worth memorising:
+
+- **10⁵ seconds a day**; 1M a day ≈ 12 a second; size for the **peak of working hours**.
+- **Weights = parameters × bytes.** Then add room for the KV cache, which grows with batch size and context length.
+- **One request is bandwidth-bound**: time per token ≈ weight bytes ÷ memory bandwidth. Batching shares the weight reads.
+- **2N FLOPs per token to run, 6ND to train.**
+- Raw cost comparisons are where the conversation starts. Utilisation, people, quality and hard constraints usually decide it.
+
+Next week builds on this: the KV cache session and the prefill-vs-decode session both start from the bandwidth argument you just made.
+:::
+
+::: decision
+choose: An API
+over: Self-hosting an open model
+when: Load is small or spiky, there is no hard data-residency rule, and the team is small
+because: You pay per token with no idle GPUs or on-call. Self-hosting pays off with steady high utilisation, strict data control, or a model you must customise.
+:::
+
+::: decision
+choose: Sizing for the peak of working hours
+over: Sizing for the 24-hour average
+when: Planning capacity for any service used by people at work
+because: Traffic concentrates in a few hours. Capacity sized for the daily average fails every morning.
+:::
+
+::: decision
+choose: Weights plus KV-cache headroom
+over: Weights-only GPU sizing
+when: Choosing GPUs for serving an LLM
+because: Weights that barely fit leave no room to batch requests or hold long contexts, so throughput collapses.
+:::
+
+::: card
+About how many requests per second is 1 million requests a day?
+[x] About 12
+[ ] About 1
+[ ] About 100
+[ ] About 1,000
+---
+86,400 seconds in a day ≈ 10⁵, so 10⁶ ÷ 10⁵ ≈ 10 (11.6 exactly).
+:::
+
+::: card
+For one user at a time, what limits how fast an LLM generates tokens?
+[x] Memory bandwidth: every weight is read once per token
+[ ] Compute: the matrix multiplications
+[ ] Network latency to the client
+[ ] Disk speed
+---
+Time per token ≈ weight bytes ÷ bandwidth. Compute is small by comparison until batches get large.
+:::
+
+::: card
+How much memory do the weights of a 70B model take in bf16?
+[x] 140 GB
+[ ] 70 GB
+[ ] 35 GB
+[ ] 280 GB
+---
+Parameters × 2 bytes. int8 halves it, int4 quarters it.
+:::
+
+::: card
+Why is a 70B model on two 80 GB GPUs a poor serving setup in bf16?
+[x] The weights fit but leave little room for the KV cache, so few requests fit at once
+[ ] The weights don't fit
+[ ] GPUs can't split a model between them
+[ ] bf16 isn't supported for inference
+---
+About 20 GB is left over, at about 1.3 GB per 4,000-token request.
+:::
+
+::: card
+Roughly how many FLOPs does training take, for N parameters and D tokens?
+[x] 6 × N × D
+[ ] 2 × N × D
+[ ] N × D²
+[ ] 6 × N
+---
+About 2ND for the forward pass and 4ND for the backward pass. Inference is about 2N per token.
+:::
+
+::: deeper
+- [Latency numbers every programmer should know](https://gist.github.com/jboner/2841832): the classic table, worth a look for the orders of magnitude.
+- [Transformer inference arithmetic (kipply)](https://kipp.ly/transformer-inference-arithmetic/): the memory-bandwidth argument, worked through in depth.
+:::

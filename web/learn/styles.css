@@ -487,8 +487,9 @@ details.others b { color: var(--text); font-weight: 600; }
 
 .decision { padding: 12px 0; border-top: 1px solid var(--line); }
 .card .decision:first-of-type { border-top: 0; padding-top: 4px; }
-.decision p { margin: 4px 0; font-size: 0.92em; }
-.dline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.dgrid { display: grid; grid-template-columns: 72px 1fr; gap: 4px 10px; align-items: baseline; font-size: 0.92em; }
+.dchoose { font-weight: 700; }
+.dover { color: var(--muted); }
 .lbl { font: 600 0.68em var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); }
 .book .decision {
   background: var(--card); border: 1px solid var(--line); border-radius: 14px;

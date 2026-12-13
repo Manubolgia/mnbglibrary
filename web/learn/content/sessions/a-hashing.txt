@@ -1,0 +1,300 @@
+id: a-hashing
+title: What do I need to look up fast?
+track: algo
+minutes: 45
+summary: Hash maps and sets as a way of thinking: trading memory for time, and when sorting or a counter is the better call.
+goal: Spot the "I keep searching for something" pattern and replace the inner loop with a lookup
+goal: Design keys that are equal exactly when the items are equivalent
+goal: Know when a hash map is the wrong tool: memory, order, ranges, many machines
+
+::: brief
+Many interview problems, and many real data tasks, have the same hidden shape: **inside a loop, you keep searching for something.** Have I seen this ID before? Is the matching amount here? Where is that key?
+
+Each search through a list costs O(n), so the loop costs O(n²). Keep what you're searching for in a hash map or set, and each search drops to O(1) on average, so the loop costs O(n). You pay with O(n) memory.
+
+That trade, memory for time, is the whole idea. The judgement is in knowing **what to store, what to use as the key, and when the trade is a bad one.** We'll practise on problems from a payments and logging context, in Python. You won't write code from scratch; you'll choose approaches, read code and find bugs.
+:::
+
+::: cold
+A list holds 100,000 transaction amounts. Find two transactions that add up to a given refund amount. What's your first instinct?
+[ ] Two nested loops over the list
+[ ] Sort the list, then walk two pointers inward from both ends
+[ ] One pass, remembering what I've seen in a dictionary
+[ ] Sort, then binary-search for each amount's partner
+---
+The one-pass dictionary is the usual best answer: O(n) time, O(n) memory, and it keeps the original positions. Sorting with two pointers is a strong second when memory is tight or the data is already sorted. The skill is being able to say *when* each one wins, which is what this session trains.
+:::
+
+::: read title="The question to ask"
+When a brute-force solution has a loop inside a loop, ask: **what is the inner loop looking for?**
+
+If the answer is "an item with some property I could compute a key for", store items by that key as you go:
+
+```python
+seen = {}                      # key -> what you need back (index, count, ...)
+for i, x in enumerate(items):
+    k = key_we_need_for(x)
+    if k in seen:              # O(1) on average
+        ...                    # found it
+    seen[key_of(x)] = i
+```
+
+The Python toolkit:
+
+| Tool | Use it for |
+|---|---|
+| `set` | membership: "have I seen this?" |
+| `dict` | lookup: "where / what is this?" |
+| `collections.Counter` | counting occurrences |
+| `collections.defaultdict(list)` | grouping items under a key |
+
+**Average** O(1) is the important word. Lookups hash the key and jump to a slot; collisions make some lookups slower, and in the worst case every key collides and lookups become O(n). Python mitigates deliberate collisions by randomising string hashes per process.
+:::
+
+::: choice title="Two transactions that sum to a target"
+Which approach would you present first for the refund problem, if you need the positions of the two transactions?
+[x] One pass: for each amount x, check whether target − x is already in a dict of amount → index, then add x
+  -> O(n) time, O(n) memory, original indices preserved, single pass. Exactly the "inner loop becomes a lookup" move.
+[~] Sort (keeping original indices), then move two pointers inward from both ends
+  -> O(n log n) time and only O(1) extra memory beyond the index pairs. The better choice when memory is tight, the data is already sorted, or you need all pairs in order.
+[ ] Nested loops comparing every pair
+  -> O(n²): about 5 billion comparisons for 100,000 items. Fine to mention as the starting point, not to present.
+[ ] Sort, then binary-search for each amount's partner
+  -> Also O(n log n), but more complicated than two pointers for the same cost, and duplicates need care. It's dominated by the two-pointer approach.
+---
+In an interview, say the brute force and its cost in one sentence, then name the repeated search, then give the dict solution with its complexity, then mention when sorting would win. That sequence is the reasoning they're looking for.
+:::
+
+::: estimate answer=500 unit="seconds" tol=3
+How long would the nested-loop version take in plain Python on 100,000 items? Assume about **10 million** simple loop iterations per second, and that it checks each unordered pair once.
+---
+Pairs: n(n − 1) ÷ 2 ≈ 100,000² ÷ 2 = **5 × 10⁹**. At 10⁷ per second, that's **500 seconds**, over 8 minutes. The dict version does 100,000 iterations: about 10 milliseconds.
+
+The rule of thumb that plain Python does roughly 10⁷ simple operations a second (C-backed libraries do far more) lets you tell in your head whether an approach finishes in milliseconds or in hours.
+:::
+
+::: flaw title="Find the bug" lang=python
+A colleague wrote the one-pass version. One line is in the wrong place.
+[ ] def two_sum(amounts, target):
+[ ]     seen = {}
+[ ]     for i, x in enumerate(amounts):
+[!]         seen[x] = i
+  -> Adding x before checking means that when target = 2x, the code finds x itself and returns the same transaction twice, as (i, i). Check first, then insert.
+[ ]         if target - x in seen:
+[ ]             return seen[target - x], i
+[ ]     return None
+---
+Moving `seen[x] = i` below the check fixes it: then an amount can only pair with an *earlier* amount. When you review lookup code, always ask: **can an item match itself?**
+:::
+
+::: read title="Designing the key"
+Second problem. Support tickets often come from templates: the same message with fields in a different order. You want to group tickets made of the **same words in any order**. The textbook version is grouping anagrams.
+
+Grouping is a dict from a key to a list. The whole problem is the key, and the rule is:
+
+> **Two items must get the same key exactly when they are equivalent.** Equal items with different keys split a group; different items with equal keys merge groups.
+
+The usual move is a **canonical form**: rewrite each item into a standard version, such as sorted letters, a sorted tuple of words, or counts. Then use that as the key. Keys must be hashable, so use a tuple, a frozenset or a string, never a list.
+:::
+
+::: choice title="A key for anagrams"
+Which key correctly groups words that are anagrams of each other?
+[x] `''.join(sorted(word))`
+  -> Equal exactly for anagrams. O(k log k) per word of length k. Simple and correct.
+[~] A tuple of 26 letter counts
+  -> Also correct, and O(k) per word. Better for long strings, but it assumes the alphabet is only a–z.
+[ ] The sum of the character codes
+  -> Collisions: "ad" and "bc" have the same sum but aren't anagrams. A lossy key merges groups that should be separate.
+[ ] `frozenset(word)`
+  -> Throws away how many times each letter appears: "aab" and "abb" get the same key.
+---
+Every wrong key here fails the same rule: it maps non-equivalent items to the same key. A good key keeps exactly the information that defines equivalence.
+:::
+
+::: reasons title="When a hash map is the wrong tool"
+Hash maps are the default for lookups, but not always. Which statements describe real reasons to choose something else?
+[x] You need items in order, or range queries such as "every timestamp between 9:00 and 9:05"
+  -> Hash maps scatter keys. Sorting, `bisect` on a sorted list, or a tree keeps order and makes ranges cheap.
+[x] The data is large relative to memory, for example tens of millions of keys in one Python process
+  -> Python objects are big. Sorting and scanning (even on disk), a database, or an approximate structure may fit where a dict doesn't.
+[x] The keys are mutable, like lists
+  -> They can't be hashed. Convert to a tuple or frozenset first, or rethink the key.
+[x] Inputs can be chosen by an adversary to collide
+  -> Collisions push lookups towards O(n). Randomised hashing helps; a sorted structure gives guaranteed O(log n).
+[~] For a handful of items, scanning a list is just as fast and simpler
+  -> True: for tiny n, constant factors dominate. It rarely matters, so don't over-engineer either way.
+[!] Hash lookups are O(1), so they're always faster than sorting
+  -> Average O(1) has real constant costs, and sorted data has cache-friendly access. For some workloads a sort-and-scan is faster.
+[!] Python dicts keep insertion order, so they're sorted
+  -> Insertion order is not sorted order. Ranges still need sorting.
+[o] Python's dict is implemented in C
+  -> True, and why it's fast, but it's not a reason to choose a different structure.
+---
+The pattern: hash maps buy time with memory and give up **order**. When memory is tight or order matters, sorting is the classic alternative.
+:::
+
+::: estimate answer=5 unit="GB" tol=2
+A log has **50 million distinct request IDs**, each a 16-character ASCII string. You put them all in a Python `set`. Roughly how much memory does that take?
+
+Hints: a 16-character string object takes about **65 bytes** in CPython. A set stores a hash and a pointer (**16 bytes**) per slot, and keeps its table at most about 60% full, with sizes in powers of two.
+---
+Strings: 50M × 65 bytes ≈ **3.3 GB**. Table: 50M ÷ 0.6 ≈ 83M slots, rounded up to 2²⁷ ≈ 134M slots × 16 bytes ≈ **2.1 GB**. Total ≈ **5.4 GB**.
+
+That fits on a big machine, but it's a lot for one Python process. Alternatives: sort the IDs (on disk if needed) and scan for neighbours; split the IDs into files by hash and process one file at a time; use a database; or, if a small rate of false "seen before" answers is acceptable, a Bloom filter at around 1 byte per ID.
+:::
+
+::: choice title="Many machines" twist="The request IDs now arrive as a live stream across 20 machines. You must flag any ID seen twice within 10 minutes."
+How do you design the duplicate check?
+[x] Route each ID to a machine chosen by its hash (hash(id) mod 20), so the same ID always lands on the same machine; each keeps a dict of id → last seen time and drops entries older than 10 minutes
+  -> Partitioning by key makes every check local, and the time window bounds memory. This is the same idea as sharding a database.
+[~] Use a shared Redis instance: set each ID with a 10-minute expiry, only if not already set
+  -> Simple and correct, and fine if one central store can handle the request rate. Every check becomes a network round trip, and Redis becomes a single point of failure to plan around.
+[ ] Each machine keeps its own set of the IDs it receives
+  -> Duplicates that arrive at different machines are never compared. Local sets only work if routing guarantees the same ID always goes to the same machine.
+[ ] A Bloom filter on each machine
+  -> Bloom filters give false positives (flagging new IDs as duplicates), can't expire old entries without extra machinery, and still need routing by key across machines.
+---
+On one machine the question was "which structure?". Across machines it becomes **"how do I make sure equal keys meet?"** The answer, routing by a hash of the key, is the same one behind database sharding, MapReduce shuffles, and joins in distributed systems.
+:::
+
+::: order title="Working through a lookup problem"
+Put the steps for tackling a problem like this in an interview in order.
+[1] Clarify the inputs: size, duplicates, memory limits, what to return
+  -> Duplicates and "can an item pair with itself?" change the solution.
+[2] State the brute-force approach and its cost
+  -> One sentence. It anchors the improvement.
+[3] Name what the inner loop repeatedly searches for
+  -> This is the insight. Say it out loud.
+[4] Choose the structure and the key
+  -> Set or dict, and exactly what the key is.
+[5] Walk through edge cases: empty input, duplicates, an item matching itself
+  -> Catches the bug you saw earlier.
+[6] State the time and space complexity, and when you'd choose differently
+  -> For example: "if memory were tight, I'd sort and use two pointers instead."
+:::
+
+::: choice title="Longest login streak"
+A user's login days are given as day numbers, unsorted and with repeats: `[105, 101, 104, 102, 110, 103, 104]`. Find the longest run of consecutive days (here 101–105, length 5) in O(n).
+[x] Put the days in a set. For each day d where d − 1 is not in the set, count upward d, d + 1, ... while in the set; keep the longest run
+  -> Each run is only counted from its first day, so every day is visited a constant number of times: O(n) overall.
+[~] Sort the days, then scan once, counting runs and skipping repeats
+  -> Correct and simple, O(n log n). The right answer unless O(n) is required.
+[ ] For each day, count upward while the next day is in the set
+  -> Correct results, but it recounts every run from every starting point. For one long run of n days that's O(n²).
+[ ] Use a dict from day to run length, and merge neighbouring runs as each day arrives
+  -> This can work (it's a union-find in disguise), but it's much harder to get right than the set approach for the same complexity.
+---
+The trick is **only starting work at the beginning of a run**: the check `d − 1 not in days` is the whole optimisation. The set makes both the start check and the counting O(1) per step.
+:::
+
+::: flaw title="Two bugs" lang=python
+This version of the streak function has two problems. Tap both.
+[ ] def longest_streak(days):
+[ ]     day_set = set(days)
+[ ]     best = 0
+[!]     for d in days:
+  -> Looping over the original list instead of the set means repeated days (104 appears twice) each restart the same run. With many repeats of a run's first day, that brings back O(n²) work. Loop over `day_set`.
+[!]         if d + 1 in day_set:
+  -> Wrong direction. This skips days that have a *next* day, so it starts counting at the end of each run and only ever counts 1. It should skip when `d - 1` is in the set.
+[ ]             continue
+[ ]         length = 1
+[ ]         while d + length in day_set:
+[ ]             length += 1
+[ ]         best = max(best, length)
+[ ]     return best
+---
+One bug gives wrong answers, the other only shows up as slowness on unlucky input. Interviewers watch for whether you think about **duplicates** and **worst-case inputs**, not just the example given.
+:::
+
+::: read title="What to take away"
+- The trigger: **"inside this loop, I keep searching for something."** Store it by key; O(n²) becomes O(n) for O(n) memory.
+- **Keys must be equal exactly when items are equivalent.** Canonical forms (sorted, counted, normalised) get you there; keys must be hashable.
+- **Ask whether an item can match itself**, and what duplicates do.
+- **Hash maps give up order and cost memory.** Reach for sorting when you need ranges, order, or less memory.
+- **Across machines, route by a hash of the key** so equal keys meet. The same idea drives sharding and distributed joins.
+
+Later algorithm sessions keep returning to "what do I need to look up fast?", inside sliding windows, graph searches and dynamic programming.
+:::
+
+::: decision
+choose: A dict or set
+over: Nested loops or repeated list searches
+when: Inside a loop you ask "have I seen X?" or "where is X?"
+because: Average O(1) lookups turn O(n²) into O(n), for O(n) memory.
+:::
+
+::: decision
+choose: Sort and scan
+over: A hash set
+when: Memory is tight, you need order or ranges, or the data doesn't fit in RAM
+because: Sorting works in place or on disk, and makes neighbours, duplicates and ranges adjacent.
+:::
+
+::: decision
+choose: Routing by a hash of the key
+over: Independent per-machine structures
+when: Deduplicating or joining across several machines
+because: The same key always lands on the same machine, so every check stays local.
+:::
+
+::: decision
+choose: A canonical key (sorted, counted, normalised)
+over: A lossy summary such as a sum or a set of characters
+when: Grouping items that are equivalent in some way
+because: A key must be equal exactly when items are equivalent; lossy keys merge different groups.
+:::
+
+::: card
+What's the signal that a hash map will speed up a brute-force solution?
+[x] The inner loop is searching for an item you could look up by key
+[ ] The input is sorted
+[ ] The output is a single number
+[ ] The problem mentions strings
+---
+Replace the repeated search with an O(1) average lookup: O(n²) becomes O(n).
+:::
+
+::: card
+Why is the sum of character codes a bad key for grouping anagrams?
+[x] Different words can have the same sum, so groups get merged
+[ ] It's too slow to compute
+[ ] Integers can't be dict keys
+[ ] Anagrams have different sums
+---
+"ad" and "bc" collide. Keys must be equal exactly when items are equivalent.
+:::
+
+::: card
+In one-pass two-sum, why check for the partner before inserting the current item?
+[x] Otherwise an item can match itself when target = 2x
+[ ] Inserting first is slower
+[ ] Python dicts don't allow it
+[ ] To keep the dict sorted
+---
+Checking first means each item only pairs with earlier items.
+:::
+
+::: card
+When should you prefer sorting over a hash set?
+[x] When you need order or ranges, or memory is tight
+[ ] Whenever n is large
+[ ] Never: hashing is always faster
+[ ] When keys are strings
+---
+Hash maps give up order and use extra memory; sorting keeps order and can work in place or on disk.
+:::
+
+::: card
+You must deduplicate a stream across 20 machines. What makes local checks correct?
+[x] Routing each key to a machine chosen by a hash of the key
+[ ] Giving each machine a bigger set
+[ ] Using a Bloom filter on each machine
+[ ] Sorting the stream first
+---
+Equal keys must meet on the same machine. The same idea is behind sharding.
+:::
+
+::: deeper
+- [Python time complexity of built-in types](https://wiki.python.org/moin/TimeComplexity): average and worst cases for dict, set and list operations.
+- [How Python dicts work (Raymond Hettinger)](https://www.youtube.com/watch?v=npw4s1QTmPg): the compact dict design and why insertion order is kept.
+:::

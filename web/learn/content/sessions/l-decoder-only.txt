@@ -1,0 +1,274 @@
+id: l-decoder-only
+title: From BERT to GPT: why decoder-only won
+track: llm
+minutes: 50
+summary: Encoder, decoder, encoder-decoder: what each objective learns, and why nearly every frontier model is decoder-only.
+goal: Explain in four points why frontier LLMs are decoder-only, and where that argument stops
+goal: Pick between a fine-tuned encoder and a prompted LLM for a real workload, with numbers
+goal: Read attention code and catch masking and scaling bugs
+
+::: brief
+You know BERT well: bidirectional attention, masked language modelling, a [CLS] token you fine-tune for classification. A common interview question builds directly on that:
+
+> "BERT was state of the art in 2019. Today almost every frontier model is decoder-only, like GPT. **Why?** And is there anything BERT-style models are still better at?"
+
+A weak answer is "decoders are more powerful". A strong one explains the **training signal**, **generation as a universal interface**, **inference efficiency** and **scaling**, and then knows where encoders still win, which matters a lot for a forward deployed engineer choosing what to run for a customer.
+:::
+
+::: cold
+Your gut answer: why did decoder-only models win?
+[ ] They're more accurate than encoders on every task
+[ ] Generating text covers every task, and the objective scales simply
+[ ] Encoders can't be used for classification
+[ ] Mostly a historical accident: OpenAI happened to pick it
+---
+The core of it is the second option: **one simple objective, a training signal at every position, and text generation as an interface that covers almost any task**, plus inference advantages (KV caching) that make serving practical. Encoders are still excellent at classification and embeddings, which you'll see is a practical point, not a footnote.
+:::
+
+::: read title="Three families, three masks"
+The architectures differ mainly in **what each position may attend to**, and **what is predicted**:
+
+| | Encoder-only (BERT) | Decoder-only (GPT) | Encoder-decoder (T5) |
+|---|---|---|---|
+| Attention | bidirectional: every token sees every token | causal: token *i* sees tokens ≤ *i* | encoder bidirectional; decoder causal, plus cross-attention to the encoder |
+| Pretraining objective | predict masked tokens (~15% of positions) | predict the next token at every position | reconstruct corrupted spans of the input |
+| Natural output | a vector per token | more text | text conditioned on an input |
+| Typical use today | classification, embeddings, reranking | general-purpose assistants | translation, some seq2seq tasks |
+
+**Teacher forcing** is why decoder training is efficient: with a causal mask, one forward pass over a 4,000-token sequence produces 4,000 next-token predictions in parallel, each seeing only its own past. Nothing is sequential during training; generation only becomes sequential at inference time.
+:::
+
+::: choice title="Where the training signal comes from"
+Take a 512-token training sequence. Roughly how many positions produce a prediction and a loss under each objective?
+[x] BERT: about 77 (15% masked); GPT: 511 (every position predicts the next token)
+  -> Causal language modelling turns almost every token into a training example. Masked LM learns from roughly one position in seven per pass, though each of those predictions sees context on both sides.
+[ ] BERT: 512; GPT: 77
+  -> Reversed. BERT only computes loss on the masked positions.
+[ ] Both: 512
+  -> BERT's loss is only on masked tokens; the unmasked ones are input, not targets.
+[ ] Both: about 77
+  -> GPT doesn't mask: every position predicts the next token.
+---
+This is only part of the story (ELECTRA, for instance, got a dense signal into an encoder with a replaced-token objective). But the simple, dense, self-supervised signal of next-token prediction is a big reason it scales so cleanly with data.
+:::
+
+::: reasons title="Why decoder-only won"
+Which of these are real reasons frontier models are decoder-only?
+[x] Generation is a universal interface: classification, extraction, translation and coding can all be posed as text in, text out
+  -> One model, one interface, endless tasks, without a task-specific head for each.
+[x] Every token is a prediction target, so raw text gives a dense training signal with no corruption scheme to design
+  -> Simple objective, any text works, and it scales predictably with data and compute.
+[x] Causal attention makes inference efficient: earlier tokens' keys and values never change, so they can be cached and reused
+  -> The KV cache, and caching shared prompt prefixes across requests, both rely on this.
+[x] Prompting and in-context learning fall out naturally: examples in the prompt are just more text to continue
+  -> Few-shot prompting is what made general-purpose models usable without fine-tuning.
+[~] Encoder-decoders split capacity between reading the input and writing the output, which can be efficient for tasks like translation
+  -> True. At equal compute they are competitive on many tasks. They lost on simplicity and generality, not on raw quality.
+[!] Decoder-only models see context on both sides of each token
+  -> No: causal attention only sees the past. That's the price paid for generation and caching.
+[!] Encoders can't be scaled up
+  -> They can, and have been. The masked objective and lack of generation are the limits, not size.
+[!] Encoder-decoder models are strictly worse
+  -> They're competitive at equal compute on many benchmarks. The case for decoder-only is about generality, simplicity and serving.
+[o] GPT models use GELU activations
+  -> True of some, but irrelevant to the architecture choice.
+---
+A compact interview answer: **"Dense next-token signal from any text; generation as a universal interface with in-context learning; causal attention enabling KV and prefix caching; and one simple stack that scales predictably. Encoder-decoders are competitive per FLOP but less general and more complex to serve."**
+:::
+
+::: estimate answer=58000 unit="GPU-hours" tol=2
+A scaling sanity check. Pretraining a **7B** decoder on **2 trillion** tokens: with training ≈ 6 × parameters × tokens FLOPs, and H100s sustaining about **400 TFLOP/s** (40% of peak), how many GPU-hours is that?
+---
+6 × 7 × 10⁹ × 2 × 10¹² = 8.4 × 10²² FLOPs. ÷ 4 × 10¹⁴ FLOP/s = 2.1 × 10⁸ seconds ≈ **58,000 GPU-hours**.
+
+(If you did the estimation session, you'll recognise this one. It comes up often enough to be worth knowing by heart.) The 6ND rule works for decoders because every token gets a full forward and backward pass. Training is fully parallel across positions thanks to teacher forcing.
+:::
+
+::: choice title="Caching a shared prefix"
+Every request to a customer's assistant starts with the same 3,000-token system prompt. Why can a decoder-only model compute that prefix once and reuse it, when a BERT-style encoder couldn't?
+[x] With causal attention, each token's representation depends only on the tokens before it, so the prefix's keys and values are identical whatever follows
+  -> That's what makes the KV cache possible, and prompt caching across requests.
+[ ] Decoders have fewer layers
+  -> Unrelated: layer count doesn't affect whether representations can be reused.
+[ ] Encoders don't use attention
+  -> They do; it's bidirectional.
+[ ] Caching works the same way for both
+  -> In a bidirectional encoder, every token's representation depends on the whole input, so changing the end changes the start. There's nothing stable to reuse.
+---
+This is one of the most practical consequences of the causal mask. API prompt caching and the KV cache in every serving engine come from it, and they cut both latency and cost dramatically for long shared prompts.
+:::
+
+::: read title="Where encoders still win"
+For a lot of production work, BERT-style models are still the right tool:
+
+- **Classification at volume.** A fine-tuned encoder with ~100–400M parameters labels a short text in milliseconds, for a tiny fraction of an LLM call.
+- **Embeddings for search.** Most retrieval systems embed documents with an encoder trained contrastively, so similar texts get nearby vectors.
+- **Rerankers.** A cross-encoder reads the query and a candidate document together, with full bidirectional attention, and scores relevance. Very accurate for reordering a short list.
+- **Modern encoders exist.** ModernBERT (2024), for example, brought newer architecture choices and longer context to the BERT family.
+
+The decision isn't old versus new. It's a **general model you prompt** versus a **specialised model you train**, and that comes down to volume, latency, cost, labels, and how often the task changes.
+:::
+
+::: choice title="A customer's ticket classifier"
+A customer wants to classify **50 million short support tickets a day** into **30 fixed categories**. They have 200,000 labelled tickets, need answers in **under 20 ms**, and cost matters. What do you recommend?
+[x] Fine-tune a BERT-style encoder classifier on the labelled tickets
+  -> Fixed labels, plenty of data, tight latency, huge volume: exactly where a small specialised model wins on cost and speed.
+[~] Use an LLM to label more data or tricky cases, then train the encoder on it
+  -> An excellent complement: LLM quality for labelling, encoder cost for serving. Especially useful when labels are scarce or new categories appear.
+[ ] Prompt a frontier LLM for every ticket
+  -> Hundreds of milliseconds per call and a large daily bill (you'll estimate it next). Great for prototyping and evaluation, not as the serving path here.
+[ ] Pretrain a decoder-only model from scratch on the tickets
+  -> Enormous cost for a 30-way classification task, with no advantage.
+---
+Whether to prompt or fine-tune is mostly decided by **volume × latency × how often the task changes**. Low volume or frequently changing tasks favour prompting; high volume with stable labels favours a small trained model.
+:::
+
+::: estimate answer=45000 unit="$ per day" tol=1.6
+How much would the "prompt an LLM for every ticket" option cost? Assume **300 input tokens** per ticket (instructions plus the ticket; outputs are tiny), **50 million tickets a day**, and an illustrative **$3 per million input tokens**.
+---
+50 × 10⁶ × 300 = 1.5 × 10¹⁰ tokens = 15,000 million tokens → 15,000 × $3 = **$45,000 a day**, over $16M a year.
+
+The encoder: a BERT-base forward pass on a 128-token ticket is about 2 × 110M × 128 ≈ 28 GFLOPs, so one GPU at a realistic 100 TFLOP/s handles about 3,500 tickets a second. The average load is 50M ÷ 86,400 ≈ 580 a second, so a couple of GPUs with headroom, costing on the order of $100–200 a day.
+:::
+
+::: flaw title="Review some attention code" lang=python
+A colleague wrote causal self-attention for a single head. Two lines are wrong. Tap them.
+[ ] import torch
+[ ] 
+[ ] def causal_attention(q, k, v):
+[ ]     # q, k, v: (batch, seq_len, d)
+[ ]     T, d = q.size(1), q.size(-1)
+[!]     scores = q @ k.transpose(-2, -1)
+  -> Missing the scaling by √d. Dot products grow with dimension, so unscaled scores push the softmax towards one-hot outputs with tiny gradients. Use `/ d ** 0.5`.
+[!]     mask = torch.triu(torch.ones(T, T), diagonal=0).bool()
+  -> `diagonal=0` also masks the diagonal, so no token can attend to itself. The first token then has every score set to −inf, and its softmax is NaN. Causal masking needs `diagonal=1`: block only the future.
+[ ]     scores = scores.masked_fill(mask, float('-inf'))
+[ ]     weights = scores.softmax(dim=-1)
+[ ]     return weights @ v
+---
+Both bugs fail quietly in different ways: one trains badly, the other produces NaNs only for some positions. When you review attention code, check three things: **the scaling, which side of the diagonal is masked, and what happens to the first token.** In practice you'd use `torch.nn.functional.scaled_dot_product_attention(q, k, v, is_causal=True)`, which handles both and uses fast fused kernels.
+:::
+
+::: order title="One decoder block, in order"
+Put the computation of a modern (pre-norm) decoder-only transformer in order, for one block and then the output.
+[1] Token embeddings come in (position is added here, or applied inside attention with RoPE)
+  -> The input to the stack.
+[2] Normalise (LayerNorm or RMSNorm)
+  -> Pre-norm: normalise before each sub-layer, which trains more stably in deep stacks.
+[3] Causal self-attention
+  -> Each position mixes information from itself and earlier positions.
+[4] Add the result back to the residual stream
+  -> The residual connection keeps the gradient path short.
+[5] Normalise again
+  -> Before the feed-forward sub-layer.
+[6] The MLP (feed-forward layer)
+  -> Position-wise processing, where most of the parameters live.
+[7] Add back to the residual stream
+  -> Then repeat for every block.
+[8] After the last block: final norm, then project to vocabulary logits
+  -> A softmax over the vocabulary gives the next-token distribution.
+---
+The original 2017 Transformer normalised *after* each residual addition (post-norm). Moving the norm before each sub-layer is one of the small changes that made very deep models train reliably; there's a session on these defaults later.
+:::
+
+::: choice title="Embeddings from an LLM?" twist="The interviewer pushes: 'So should we use a decoder-only LLM for embeddings too?'"
+What's the best answer?
+[x] It's possible and some top embedding models are built from LLMs, often adapted with contrastive training; they can be more accurate but cost more to run. For most search workloads a dedicated encoder embedding model is the cost-effective default, and you'd compare both on your own data
+  -> Balanced, accurate, and ends with measuring on the domain, which is the forward-deployed instinct.
+[ ] No, decoders can't produce embeddings
+  -> They can: pool the hidden states, or use the last token's state. Quality improves a lot with contrastive fine-tuning.
+[ ] Yes, always: bigger models give better embeddings
+  -> Not reliably, and the cost difference at the scale of millions of documents is large.
+[ ] Only if you remove the causal mask entirely, without retraining
+  -> Removing the mask without training the model for it breaks what it learned. Some methods do enable bidirectional attention, but with further training.
+:::
+
+::: read title="What to take away"
+The four-point answer to "why decoder-only?":
+
+1. **Dense signal**: every token is a next-token target, from any text.
+2. **Universal interface**: generation covers nearly every task, and prompting with examples needs no task-specific training.
+3. **Efficient inference**: causal attention means keys and values never change once computed, so the KV cache and shared prefixes can be reused.
+4. **Simple scaling**: one stack, one objective, predictable gains with more data and compute.
+
+And the forward-deployed caveat: **encoders still win for high-volume classification, embeddings and reranking**, where a small trained model beats a prompted LLM on latency and cost by orders of magnitude.
+
+Next week's KV cache session picks up point 3: how big that cache gets, and why it dominates long-context serving.
+:::
+
+::: decision
+choose: A decoder-only LLM you prompt
+over: A trained encoder or encoder-decoder
+when: You need one general model for many, changing tasks
+because: One objective and interface, in-context learning, and KV and prefix caching for efficient serving.
+:::
+
+::: decision
+choose: A fine-tuned encoder
+over: Prompting an LLM per item
+when: High-volume classification or embedding with stable labels and tight latency or cost
+because: A ~100M-parameter model runs in milliseconds at a tiny fraction of the cost per item.
+:::
+
+::: decision
+choose: Labelling with an LLM, then training an encoder
+over: Either one alone
+when: You have few labels but high serving volume
+because: You get LLM quality for creating labels and encoder cost for serving.
+:::
+
+::: card
+Under masked language modelling, roughly what share of positions produce a training loss?
+[x] About 15%
+[ ] All of them
+[ ] About 50%
+[ ] Only the [CLS] token
+---
+Causal language modelling uses nearly every position, which is a denser signal per sequence.
+:::
+
+::: card
+Why can a decoder reuse the keys and values of a shared prompt prefix across requests?
+[x] With causal attention, a token's representation depends only on earlier tokens
+[ ] Decoders have fewer parameters
+[ ] Encoders don't use attention
+[ ] The prefix is stored on disk
+---
+Bidirectional encoders can't: changing later tokens changes every representation.
+:::
+
+::: card
+50M short tickets a day, 30 fixed classes, labels available, under 20 ms. Best default?
+[x] A fine-tuned encoder classifier
+[ ] A frontier LLM call per ticket
+[ ] Pretraining a decoder from scratch
+[ ] Rules written by hand
+---
+Volume, stable labels and tight latency favour a small specialised model.
+:::
+
+::: card
+In causal self-attention code, what does `torch.triu(ones, diagonal=0)` as the mask do wrong?
+[x] It masks the diagonal too, so tokens can't see themselves and the first row becomes NaN
+[ ] Nothing: that's the correct mask
+[ ] It lets tokens see the future
+[ ] It forgets the scaling
+---
+Use `diagonal=1` to block only future positions.
+:::
+
+::: card
+Which is a real advantage of encoder-decoder models?
+[x] Separate capacity for reading the input and generating the output, which suits seq2seq tasks
+[ ] They see the future when generating
+[ ] They can't be used for translation
+[ ] They need no training data
+---
+They are competitive at equal compute; decoder-only won on generality and simplicity.
+:::
+
+::: deeper
+- [Attention Is All You Need (2017)](https://arxiv.org/abs/1706.03762): the original encoder-decoder Transformer.
+- [BERT (2018)](https://arxiv.org/abs/1810.04805) and [T5 (2019)](https://arxiv.org/abs/1910.10683): the encoder and encoder-decoder baselines, and T5's careful comparison of objectives.
+- [ModernBERT (2024)](https://arxiv.org/abs/2412.13663): what a BERT-style encoder looks like with recent architecture choices.
+:::

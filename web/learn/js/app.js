@@ -80,7 +80,9 @@ function shell(tab, ...content) {
   const header = h(
     'header',
     { class: 'top' },
-    inLibrary ? h('button', { class: 'ghost small lib', onclick: ejectToLibrary }, '◀ Library') : h('span'),
+    inLibrary
+      ? h('button', { class: 'icon lib', 'aria-label': 'Back to the tape library', title: 'Back to the tape library', onclick: ejectToLibrary }, '⏏')
+      : h('span'),
     h('canvas', { class: 'logo', 'aria-label': 'Why Not That', role: 'img', onclick: () => go('#/today') }),
     h('button', { class: 'icon', 'aria-label': 'Settings', onclick: () => go('#/settings') }, '⚙'),
   );

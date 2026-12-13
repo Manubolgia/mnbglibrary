@@ -8,6 +8,10 @@ the game. The eject button brings you back.
 It installs to the home screen as its own app and works offline. There's no
 build step: `web/` is served as it is.
 
+The deck also carries one tape that isn't a game: **Why Not That**
+(`web/learn/`), a study app with long, guided sessions on algorithms, LLMs,
+RAG, agents and cloud systems. See [Why Not That](#why-not-that) below.
+
 ---
 
 ## How it works
@@ -192,10 +196,87 @@ web/                  the app, served as is
     gfx.js            pixel buffer -> symbols
     audio.js          synthesised beeps and tape noises
     tapes/            one animation per game, plus reels.js (the fallback)
+  learn/              Why Not That, its own installable app (see below)
 tools/
-  check.mjs           catalogue + tape + offline-shell checks
-  make-icons.mjs      draws the icons with the app's own font
+  check.mjs           catalogue, tape, lesson and offline-shell checks
+  make-icons.mjs      draws both apps' icons with the deck's own font
 ```
+
+## Why Not That
+
+A study app on the deck, at `…/mnbglibrary/learn/`. It installs on its own
+too. Each session is 40–60 minutes on one realistic problem: you commit to an
+answer before being taught, pick the reasons that hold up from a long list
+(some are traps), estimate numbers, spot flaws in designs and code, and
+decide again when a constraint changes. Progress saves after every step.
+
+- **Today**: the next session, cards due, the week's plan.
+- **Map**: 72 sessions over 14 weeks, by week or by track. Sessions without a
+  lesson file show as "soon".
+- **Review**: each finished session adds choice cards that come back at
+  growing intervals (1, 3, 7, 16, 35, 80 days).
+- **Book**: every "choose this over that, when, because" from finished
+  sessions, searchable and exportable as Markdown.
+- **Project**: the capstone, Ask the Docs, built in stages across the weeks.
+- **Talk it through**: on any graded step, Claude gives feedback and asks a
+  follow-up. Without a key it copies a ready prompt for claude.ai; with an
+  Anthropic API key (Settings, stored only on the device) it replies in the
+  app.
+
+Progress lives in the browser's local storage; Settings exports and imports
+it as a file.
+
+### Writing a lesson
+
+A lesson is a plain-text file in `web/learn/content/sessions/`, listed by
+`file` in `content/curriculum.json`. Front matter, then blocks:
+
+```
+id: a-hashing
+title: What do I need to look up fast?
+track: algo
+minutes: 45
+summary: One line for the map.
+goal: Shown on the session's front page (repeat for more)
+
+::: brief
+The scenario, in Markdown. Always first.
+:::
+
+::: choice twist="Optional: a constraint that just changed"
+The question.
+[x] The best option
+  -> Why it's right.
+[~] Defensible, but not the best
+  -> Why.
+[ ] A wrong option
+  -> Why not.
+---
+Shown after answering.
+:::
+```
+
+| Block | What it is | Items |
+|---|---|---|
+| `brief`, `read` | Markdown | none |
+| `cold` | a gut answer before teaching, revisited at the end | `[ ]` options; text after `---` is shown in the recap |
+| `choice` | pick one | one `[x]`, any `[~]` and `[ ]` |
+| `reasons` | think first, then pick every statement that belongs | `[x]` belongs, `[~]` true but optional, `[!]` trap, `[o]` beside the point |
+| `estimate` | a number, scored by ratio | header `answer=… unit="…" tol=…` (within `tol`× is right, `tol²`× close) |
+| `order` | tap items into order | `[1]`, `[2]`, … in the correct order (shown shuffled) |
+| `flaw` | tap the bad lines | `[ ]` fine, `[!]` flawed; `lang=python` shows them as code |
+| `decision` | a Decision Book entry | `choose:`, `over:`, `when:`, `because:` lines |
+| `card` | a review card | like `choice` |
+| `deeper`, `doc` | further reading; a capstone design-doc section | Markdown |
+
+Items start at the beginning of a line; `  -> ` on the next, indented line
+starts the explanation. Write options in whatever order reads best: choices,
+reasons, orderings and cards are shown shuffled. `node tools/check.mjs`
+parses every lesson and reports mistakes with line numbers.
+
+When the app's code or styles change, bump `VERSION` in `web/learn/sw.js` so
+installed copies pick it up. New or edited lessons don't need it: lessons and
+the curriculum are fetched network-first.
 
 ## Deploy
 

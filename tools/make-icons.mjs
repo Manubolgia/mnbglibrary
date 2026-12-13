@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Draw the app icon: a little dot-matrix screen reading MNBG over a play
-// arrow, lit in the deck's default colour. Uses the app's own font, writes
-// PNGs with nothing but node's zlib, plus an SVG of the same design.
+// Draw the app icons: a little dot-matrix screen reading MNBG over a play
+// arrow, lit in the deck's default colour, and the same screen reading WHY?
+// over a forking path in amber for Why Not That (web/learn/). Uses the app's
+// own font, writes PNGs with nothing but node's zlib, plus an SVG of each.
 //
 //   node tools/make-icons.mjs
 
@@ -10,29 +11,55 @@ import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { glyph, CELL_W, CELL_H } from '../web/js/font.js';
 
-const OUT = fileURLToPath(new URL('../web/icons/', import.meta.url));
 const GRID = 27;
-const TINT = [0x5f, 0xf5, 0xe6];
-const CORE = TINT.map((c) => Math.round(c + (255 - c) * 0.6));
+// Set per design before drawing.
+let TINT = null;
+let CORE = null;
+let pattern = null;
 
-// Which dots are lit, on a GRID x GRID matrix.
-function pattern() {
-  const lit = new Set();
-  const on = (x, y) => lit.add(`${x},${y}`);
-  const word = 'MNBG';
-  const width = word.length * CELL_W - 1;
+function word(on, text) {
+  const width = text.length * CELL_W - 1;
   const x0 = Math.floor((GRID - width) / 2);
-  [...word].forEach((ch, i) => {
+  [...text].forEach((ch, i) => {
     const bits = glyph(ch);
     for (let y = 0; y < CELL_H; y++) {
       for (let x = 0; x < CELL_W; x++) if (bits[y * CELL_W + x]) on(x0 + i * CELL_W + x, 3 + y);
     }
   });
-  // The play arrow.
+}
+
+// Which dots are lit, on a GRID x GRID matrix: the library, MNBG over play.
+function deck() {
+  const lit = new Set();
+  const on = (x, y) => lit.add(`${x},${y}`);
+  word(on, 'MNBG');
   for (let r = 0; r <= 10; r++) {
     const w = (r <= 5 ? r : 10 - r) * 2 + 1;
     for (let c = 0; c < w; c++) on(9 + c, 13 + r);
   }
+  return lit;
+}
+
+// Why Not That: WHY? over a path that forks twice, one way taken each time,
+// ending in a small diamond: the answer.
+function why() {
+  const lit = new Set();
+  const on = (x, y) => lit.add(`${x},${y}`);
+  const hline = (y, x0, x1) => {
+    for (let x = x0; x <= x1; x++) on(x, y);
+  };
+  const vline = (x, y0, y1) => {
+    for (let y = y0; y <= y1; y++) on(x, y);
+  };
+  word(on, 'WHY?');
+  vline(13, 13, 14); // down from the question
+  hline(15, 5, 21); // first fork
+  vline(5, 16, 17); // the way not taken stops short
+  vline(21, 16, 19); // the way taken carries on
+  hline(20, 17, 25); // second fork
+  vline(25, 21, 22);
+  vline(17, 21, 23);
+  for (const [x, y] of [[17, 24], [16, 25], [17, 25], [18, 25], [17, 26]]) on(x, y);
   return lit;
 }
 
@@ -168,7 +195,17 @@ function svg() {
 `;
 }
 
-writeFileSync(OUT + 'icon.svg', svg());
-for (const size of [32, 180, 192, 512]) writeFileSync(`${OUT}icon-${size}.png`, render(size));
-writeFileSync(OUT + 'icon-maskable-512.png', render(512, { maskable: true }));
-console.log('icons written to web/icons/');
+const DESIGNS = [
+  { out: '../web/icons/', tint: [0x5f, 0xf5, 0xe6], pattern: deck },
+  { out: '../web/learn/icons/', tint: [0xff, 0xb3, 0x47], pattern: why },
+];
+for (const d of DESIGNS) {
+  const OUT = fileURLToPath(new URL(d.out, import.meta.url));
+  TINT = d.tint;
+  CORE = TINT.map((c) => Math.round(c + (255 - c) * 0.6));
+  pattern = d.pattern;
+  writeFileSync(OUT + 'icon.svg', svg());
+  for (const size of [32, 180, 192, 512]) writeFileSync(`${OUT}icon-${size}.png`, render(size));
+  writeFileSync(OUT + 'icon-maskable-512.png', render(512, { maskable: true }));
+  console.log(`icons written to ${d.out.replace('../', '')}`);
+}

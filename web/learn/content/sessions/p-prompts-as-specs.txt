@@ -1,0 +1,290 @@
+id: p-prompts-as-specs
+title: Prompts are specs
+track: applied
+minutes: 50
+summary: Writing a prompt the way you'd brief a sharp new colleague: structure, examples, output contracts, and how to tell it works.
+goal: Diagnose an underspecified prompt and fix it with definitions, evidence and an output contract
+goal: Choose how to get reliable structured output, and where long documents go
+goal: Size an eval set and run a prompt iteration loop instead of tweaking by feel
+
+::: brief
+A legal-tech customer is extracting key terms from commercial contracts into their database: **notice period for termination, governing law, whether the contract auto-renews, and the liability cap.** Their engineer shows you the prompt:
+
+> Extract the key terms from this contract.
+
+The outputs are inconsistent: different keys on different runs, invented values for clauses that aren't there, "90 days" in one place and "three months" in another. They ask whether they need a bigger model or fine-tuning.
+
+Usually they need neither. They need a **spec**. Write the prompt the way you'd brief a very capable colleague who has never seen this customer, this database or these contracts: what the task is for, exact definitions, what to do when something is missing, and the exact shape of the answer.
+
+This is also the skill behind briefing a coding agent, which is how you'll build things in this curriculum.
+:::
+
+::: cold
+What's the most likely cause of the inconsistent outputs?
+[ ] The model isn't strong enough for legal text
+[ ] The sampling temperature is too high
+[ ] The prompt doesn't define the fields, the format, or what to do when a term is missing
+[ ] The contracts are too long for the model
+---
+Underspecification. "Key terms" means different things on different runs because nothing pins it down: no field definitions, no schema, no rule for absent clauses. A stronger model guesses more fluently, but it is still guessing what you meant. Fix the spec first, measure, and only then consider a different model.
+:::
+
+::: read title="Anatomy of a prompt that works"
+A prompt for a production task is a small spec. The parts that earn their place:
+
+1. **Context and purpose.** Who uses the output and why. Models make better judgement calls when they know what the answer is for: "these values go into a database that lawyers use to track renewal deadlines".
+2. **Clearly delimited inputs.** Wrap documents in tags like `<contract>…</contract>` so instructions and data can't blur.
+3. **Definitions and edge cases.** What exactly counts as auto-renewal? What if the notice period is in months? These are the decisions you'd otherwise leave the model to make differently each time.
+4. **An output contract.** An exact schema with types, units, and `null` allowed where a term may be absent.
+5. **Evidence.** Ask for the verbatim sentence each value came from. You can then check automatically that the quote really appears in the contract.
+6. **A few varied examples.** Including one where a field is missing and one tricky case. Examples show the expected judgement better than paragraphs of rules.
+7. **What to do when unsure.** `null`, or an explicit "unclear" value that sends the case to a person, never a best guess.
+
+Two things to drop: shouting (ALL CAPS, "YOU MUST") and threats. Current models follow instructions closely and tend to overreact to emphasis. Explaining *why* a rule exists works better.
+:::
+
+::: flaw title="Review the customer's improved prompt"
+The customer's engineer tried again. Tap the lines that will still cause problems.
+[ ] You are an experienced commercial lawyer.
+[!] Extract the important terms from the contract below.
+  -> "Important" is still undefined. Name the four fields and define each one.
+[ ] <contract>{contract_text}</contract>
+[ ] Give the notice period in days.
+[!] If a term isn't in the contract, make your best guess.
+  -> An invitation to invent values. A missing clause should come back as null (or "unclear" for review), never a guess.
+[!] Respond in JSON.
+  -> No schema, so key names, types and nesting will vary between runs. Give the exact schema, and use the API's structured output feature to enforce it.
+[ ] Be concise.
+---
+The role line is harmless and the delimiters are good. The three problems are the ones that cause most extraction failures in practice: **undefined fields, permission to guess, and no output contract**.
+:::
+
+::: reasons title="What belongs in the rewrite?"
+You're rewriting the prompt with the engineer. Which elements belong in it?
+[x] A definition of each field, with its edge cases (for example, how to report a notice period given in months)
+  -> Removes the decisions the model was making differently each run.
+[x] An exact schema: field names, types, units, and null allowed for absent terms
+  -> The output feeds a database. The schema is the contract between the model and the code.
+[x] A verbatim quote from the contract as evidence for each extracted value
+  -> Makes every value checkable, by people and by code. A quote that isn't in the document is a hallucination you can catch automatically.
+[x] Two or three varied examples, including one where a field is absent
+  -> Shows the judgement you want, especially the "absent means null" behaviour.
+[x] The contract wrapped in clear tags, separate from the instructions
+  -> Keeps the contract's own text from being read as instructions.
+[~] A sentence about who uses the output and why
+  -> Helps the model make sensible calls in edge cases. Cheap and usually worth it.
+[!] "YOU MUST BE 100% ACCURATE" in capitals
+  -> Emphasis doesn't add accuracy. With current models it tends to cause over-cautious or rigid behaviour. Explain the reason for a rule instead.
+[!] Ask the model to rate its own confidence from 0 to 100 and drop anything below 90
+  -> Self-reported confidence numbers are poorly calibrated. Evidence quotes and an explicit "unclear" option are more reliable signals.
+[o] Today's date
+  -> Irrelevant here, unless you need to work out deadlines relative to today.
+---
+Notice what the good items have in common: each one **removes a decision the model was making on its own**, or makes the output **checkable**.
+:::
+
+::: choice title="Where does a 40-page contract go?"
+The contract is about 25,000 tokens. Where should it go relative to your instructions?
+[x] The contract first, in tags, with the instructions and the extraction task after it
+  -> Anthropic's prompting guide recommends this for long inputs: put long documents near the top and the query at the end, which tends to improve quality.
+[~] The instructions first, then the contract
+  -> It works, and short prompts are fine either way. For long documents it tends to do measurably worse than putting the question last.
+[ ] Split the contract into 40 one-page calls and merge the results
+  -> Contracts cross-reference: a definitions section on page 2 changes the meaning of a clause on page 31. Splitting loses that, and merging conflicting answers is its own problem.
+[ ] Summarise the contract first, then extract from the summary
+  -> Summaries drop exactly the details you're extracting, and make verbatim evidence impossible.
+---
+Today's long context windows make "send the whole document" the simple default for documents of this size. Retrieval and chunking matter when the corpus is far bigger than the context window; you'll get to that in the RAG sessions.
+:::
+
+::: choice title="Getting valid JSON every time"
+The output goes straight into a database. How do you make sure every response matches the schema?
+[x] Use the API's structured output feature: pass the JSON schema, and decoding is constrained to match it
+  -> Guaranteed to parse and match the schema, with no retries. Defining the schema also forces you to decide every field's type.
+[~] Ask for JSON in the prompt, validate the response, and retry when it fails
+  -> Works and is common, but costs latency and money on retries, and you need careful handling of the cases that never validate.
+[ ] Prefill the start of the assistant's reply with an opening brace
+  -> An old trick. It doesn't enforce the schema, and the newest models don't support prefilling the assistant turn at all.
+[ ] Extract the JSON from free text with a regular expression
+  -> Fragile: nested braces, code blocks and stray text break it. Parsing is not where you want cleverness.
+---
+Rule of thumb: when output feeds code, make the API enforce the structure. Spend your prompt on the content of the fields, not their syntax.
+:::
+
+::: estimate answer=550 unit="contracts" tol=1.5
+You need an eval set to tell whether the new prompt really helps. You expect field-level accuracy around **90%**, and you want a **95% confidence interval of about ±2.5 percentage points** so you can trust differences of a few points.
+
+How many labelled examples do you need? Use: half-width ≈ 1.96 × √(p(1 − p) / n).
+---
+Solve 0.025 = 1.96 × √(0.9 × 0.1 / n): n = 0.09 × (1.96 ÷ 0.025)² = 0.09 × 6,147 ≈ **550**.
+
+That's a lot of contracts to label by hand. In practice: start with 50–100 well-chosen examples to find big problems fast (a ±6-point interval still catches large regressions), then grow the set to a few hundred as the prompt matures. Per-field results also vary, so rare fields need enough examples of their own.
+
+Comparing two prompts on the *same* examples (a paired comparison) needs fewer examples than this calculation suggests, because most examples come out the same both ways.
+:::
+
+::: read title="Measuring an extraction prompt"
+What to measure:
+
+- **Per-field accuracy**, after normalising values: "3 months" vs "90 days" is a normalisation question you should settle in the spec.
+- **Absent fields separately.** A prompt that always returns a value looks fine on contracts that have every clause and invents values on the ones that don't. Measure how often it correctly says "not present".
+- **Evidence checks.** Does each quote appear verbatim in the contract? This check is automatic and catches most hallucinations.
+- **Consistency.** Run the same contract a few times; values that change between runs point to an ambiguous spec.
+
+Then the most valuable step: **read 20–30 failures and group them.** Most fall into a few causes: a missing definition, a confusing example, a document format you hadn't seen. Fix the biggest group, rerun, and repeat.
+:::
+
+::: order title="The iteration loop"
+Put the steps of improving a production prompt in order.
+[1] Write down what success means, and how you'll measure it
+  -> Per-field accuracy, absent-field handling, evidence validity.
+[2] Build a labelled eval set that includes the hard cases
+  -> Contracts with missing clauses, odd formats, other languages.
+[3] Write the first version of the prompt as a spec
+  -> Definitions, schema, evidence, examples.
+[4] Run the eval and read the failures
+  -> Group them by cause.
+[5] Change one thing, then rerun and compare
+  -> Prompt changes have side effects; one change at a time tells you what helped.
+[6] Ship with monitoring, and add new failures to the eval set
+  -> Production keeps finding cases your eval missed.
+:::
+
+::: choice title="New languages" twist="The customer says 30% of their contracts are in Spanish or German."
+What do you change?
+[x] Keep one prompt and an English schema; add Spanish and German examples, ask for evidence quotes in the original language, and add contracts in both languages to the eval set
+  -> Current models read these languages well. The real change is measuring them: you have no evidence about Spanish and German performance until they're in the eval set.
+[~] Translate every contract to English first, then extract
+  -> Workable, but it adds a step, costs more, can introduce translation errors in legal wording, and the evidence quotes no longer match the original document.
+[ ] Fine-tune a separate model for each language
+  -> A large investment with no evidence it's needed. Measure first.
+[ ] Nothing: the model is multilingual
+  -> Possibly true, but untested. "Probably fine" is exactly what the eval set exists to check.
+:::
+
+::: reasons title="A stubborn error"
+On one contract the model returns `auto_renews: true`, but the clause says the agreement *may be renewed by written agreement of both parties*. Which fixes are the most effective?
+[x] Sharpen the definition: auto-renewal means the contract renews **without** any action by the parties; renewal that needs both parties to agree is not auto-renewal
+  -> The model wasn't wrong about English; the field was underdefined. Definitions are the most effective fix for this kind of error.
+[x] Add this clause, or one like it, as an example in the prompt
+  -> Near-miss examples teach the boundary of a definition better than more rules.
+[x] Add this contract to the eval set as a regression case
+  -> So that a later prompt change can't quietly bring the error back.
+[x] Put the evidence quote and a short reasoning field before the value in the schema
+  -> The model writes left to right: quoting the clause and stating what it means before giving true/false makes the value depend on the evidence.
+[~] Allow "unclear" as a value that sends the contract to a person
+  -> A good safety valve for genuinely ambiguous wording, as long as it doesn't become a dumping ground.
+[!] Switch to a bigger model and see whether it goes away
+  -> It might, but you won't know why, and the definition problem stays for the next ambiguous clause.
+[!] Add "DO NOT GET THIS WRONG" to the prompt
+  -> Emphasis doesn't tell the model what "right" means. The definition does.
+[o] Lower the maximum output length
+  -> Output length has nothing to do with this error.
+---
+Errors on borderline cases usually mean **the boundary of a definition was never stated**. State it, show a near-miss example, and lock it in with a regression test.
+:::
+
+::: choice title="Why put evidence before the value?"
+In the schema, why put `evidence` and `reasoning` before `value`?
+[x] The model generates tokens in order, so the value is written after, and conditioned on, the quoted evidence and reasoning
+  -> Order in the output is order of generation. Writing the justification first makes the value follow from it, rather than justifying a value already chosen.
+[ ] JSON parsers need fields in that order
+  -> Parsers don't care about key order.
+[ ] It makes the response shorter
+  -> It makes it slightly longer.
+[~] With extended thinking on, field order no longer matters at all
+  -> Thinking does let the model reason first, which reduces the effect. Putting evidence first is still cheap, makes the output easier to audit, and helps when thinking is short or off.
+:::
+
+::: read title="What to take away"
+- **A prompt is a spec.** Context, delimited inputs, definitions with edge cases, an output contract, evidence, varied examples, and what to do when unsure.
+- **Let the API enforce structure**, and spend your words on meaning.
+- **Long documents first, question last.**
+- **Ask for evidence.** Verbatim quotes make hallucinations checkable by code.
+- **Measure before you change models.** Size the eval set, change one thing at a time, read failures in groups, and keep regressions in the set.
+
+The same structure works for briefing a coding agent: purpose, constraints, interfaces, edge cases, how you'll check the result. When you hand implementation to an agent later, you'll be writing exactly these specs.
+:::
+
+::: decision
+choose: An explicit schema enforced by structured outputs
+over: "Respond in JSON"
+when: Model output feeds code or a database
+because: Constrained decoding guarantees parseable output, and writing the schema forces you to define every field.
+:::
+
+::: decision
+choose: Verbatim evidence plus null for missing terms
+over: Best-guess values
+when: Extracting facts from documents
+because: Quotes can be checked automatically against the source, and an honest null beats a confident invention.
+:::
+
+::: decision
+choose: The long document first and the question last
+over: Instructions first, then the document
+when: The input is long (thousands of tokens or more)
+because: It's the documented recommendation for long contexts and tends to give better answers.
+:::
+
+::: decision
+choose: Changing one thing and rerunning the eval
+over: Tweaking the prompt by feel
+when: Improving a prompt
+because: Prompt changes have side effects elsewhere; only measured, single changes tell you what helped.
+:::
+
+::: card
+An extraction prompt invents values for clauses that aren't in the document. What's the best fix?
+[x] Allow null for absent terms and require a verbatim evidence quote for each value
+[ ] Tell the model to make its best guess
+[ ] Switch to a bigger model
+[ ] Ask it to be more accurate, in capitals
+---
+Null removes the pressure to guess; quotes make inventions detectable.
+:::
+
+::: card
+Where should a long document go relative to the instructions?
+[x] Document first, in tags; instructions and question at the end
+[ ] Instructions first, document at the end
+[ ] Split across many calls
+[ ] Summarised, then the question
+---
+The documented recommendation for long inputs; it tends to improve quality.
+:::
+
+::: card
+Model output feeds a database. How do you guarantee it matches the schema?
+[x] Structured outputs: give the API the JSON schema to enforce
+[ ] Ask nicely for JSON
+[ ] Prefill an opening brace
+[ ] Regex the JSON out of free text
+---
+Constrained decoding guarantees the structure; retries and regexes are fragile.
+:::
+
+::: card
+Accuracy is about 90% and you want ±2.5 points at 95% confidence. Roughly how many eval examples?
+[x] About 550
+[ ] About 50
+[ ] About 5,000
+[ ] About 100
+---
+n = p(1 − p) × (1.96 ÷ 0.025)² ≈ 0.09 × 6,147. Start smaller to catch big problems, then grow.
+:::
+
+::: card
+The model says a contract auto-renews when renewal needs both parties' agreement. Most effective first fix?
+[x] Define auto-renewal precisely and add a near-miss example
+[ ] Use a bigger model
+[ ] Add emphasis to the instructions
+[ ] Shorten the output
+---
+Borderline errors usually mean a definition's boundary was never stated.
+:::
+
+::: deeper
+- [Prompt engineering overview (Anthropic docs)](https://docs.anthropic.com/en/docs/build-with-claude/prompt-engineering/overview): clarity, examples, XML tags and long-context tips.
+- [Building effective agents (Anthropic)](https://www.anthropic.com/engineering/building-effective-agents): the section on tool and prompt design applies directly to extraction.
+:::

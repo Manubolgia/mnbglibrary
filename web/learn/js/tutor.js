@@ -34,6 +34,7 @@ export function promptFor(lesson, step, summary) {
     step.twist ? `Constraint change: ${step.twist}` : '',
     `Question:\n${step.prompt || step.body || ''}`,
     `My answer:\n${summary || '(nothing yet)'}`,
+    step.after ? `(For the tutor: the lesson's own explanation, which I may already have read)\n${step.after}` : '',
   ];
   return parts.filter(Boolean).join('\n\n');
 }

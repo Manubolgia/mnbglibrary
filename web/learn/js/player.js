@@ -683,19 +683,18 @@ function recap(lesson, { onExit, onNext, nextMeta }) {
 }
 
 export function decisionEl(d, extra) {
+  const row = (label, html, cls) => [h('span', { class: 'lbl' }, label), h('span', { class: cls, html: inline(html) })];
   return h(
     'div',
     { class: 'decision' },
     h(
       'div',
-      { class: 'dline' },
-      h('span', { class: 'lbl' }, 'Choose'),
-      h('b', { html: inline(d.choose) }),
-      h('span', { class: 'lbl' }, 'over'),
-      h('span', { html: inline(d.over) }),
+      { class: 'dgrid' },
+      row('Choose', d.choose, 'dchoose'),
+      row('Over', d.over, 'dover'),
+      row('When', d.when),
+      row('Because', d.because),
     ),
-    h('p', {}, h('span', { class: 'lbl' }, 'When '), h('span', { html: inline(d.when) })),
-    h('p', {}, h('span', { class: 'lbl' }, 'Because '), h('span', { html: inline(d.because) })),
     extra || null,
   );
 }

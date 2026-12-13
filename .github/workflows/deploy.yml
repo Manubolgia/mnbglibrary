@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   check:
-    name: Catalogue, tapes and offline shell
+    name: Catalogue, tapes, lessons and offline shells
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +37,7 @@ jobs:
           node-version: 22
       - run: node tools/make-icons.mjs
       - name: Fail if the committed icons are stale
-        run: git diff --exit-code -- web/icons
+        run: git diff --exit-code -- web/icons web/learn/icons
 
   deploy:
     name: Publish to GitHub Pages

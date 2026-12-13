@@ -98,6 +98,17 @@
       "tape": "slasher",
       "tint": "#ff4552",
       "description": "A solo slasher night. You are the last one standing: roll against your fear, grab what you can find, lead the victims to an exit and take the killer down before the killer takes you. Six films, each with its own killer, map and rules."
+    },
+    {
+      "id": "why-not-that",
+      "title": "Why Not That",
+      "short": "WHY NOT THAT",
+      "url": "./learn/",
+      "players": "1",
+      "minutes": 45,
+      "tape": "think",
+      "tint": "#ffb347",
+      "description": "Not a game: a study deck. Long guided sessions on algorithms, LLMs, RAG, agents and cloud systems that train the reasoning behind each decision. Commit to an answer, pick the reasons that hold up, and see whether your choice survives when the constraints change."
     }
   ]
 }

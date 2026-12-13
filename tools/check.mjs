@@ -3,7 +3,9 @@
 //   - games.json is well formed and every game names a tape that exists,
 //   - every tape plays for a couple of minutes without throwing or drawing
 //     at impossible positions,
-//   - every file the service worker precaches is really there.
+//   - every file the service worker precaches is really there,
+//   - Why Not That (web/learn/): the curriculum is consistent, every written
+//     lesson parses, and its own service worker's shell is complete.
 //
 //   node tools/check.mjs
 
@@ -73,18 +75,56 @@ for (const file of readdirSync(WEB + 'js/tapes')) {
   }
 }
 
-// ---- the service worker's shell -------------------------------------------
+// ---- the service workers' shells ------------------------------------------
 
-const sw = readFileSync(WEB + 'sw.js', 'utf8');
-const shell = sw.match(/const SHELL = \[([\s\S]*?)\];/);
-if (!shell) fail('sw.js: could not find SHELL');
-for (const [, path] of shell ? shell[1].matchAll(/'([^']+)'/g) : []) {
-  if (path === './') continue;
-  if (!existsSync(WEB + path.replace(/^\.\//, ''))) fail(`sw.js precaches ${path}, which does not exist`);
+function checkShell(dir, name) {
+  const sw = readFileSync(dir + 'sw.js', 'utf8');
+  const shell = sw.match(/const SHELL = \[([\s\S]*?)\];/);
+  if (!shell) fail(`${name}: could not find SHELL`);
+  for (const [, path] of shell ? shell[1].matchAll(/'([^']+)'/g) : []) {
+    if (path === './') continue;
+    if (!existsSync(new URL(path, `file://${dir}`))) fail(`${name} precaches ${path}, which does not exist`);
+  }
+}
+checkShell(WEB, 'sw.js');
+
+// ---- Why Not That -----------------------------------------------------------
+
+const LEARN = WEB + 'learn/';
+checkShell(LEARN, 'learn/sw.js');
+const { parseLesson } = await import(`${LEARN}js/lesson.js`);
+const cur = JSON.parse(readFileSync(LEARN + 'content/curriculum.json', 'utf8'));
+const trackIds = new Set(cur.tracks.map((t) => t.id));
+const sessionIds = new Set();
+let written = 0;
+for (const s of cur.sessions) {
+  const where = `curriculum: ${s.id}`;
+  if (sessionIds.has(s.id)) fail(`${where}: duplicate id`);
+  sessionIds.add(s.id);
+  if (!trackIds.has(s.track)) fail(`${where}: unknown track "${s.track}"`);
+  for (const k of ['title', 'summary', 'minutes']) if (!s[k]) fail(`${where}: missing "${k}"`);
+  if (!s.file) continue;
+  const path = `${LEARN}content/sessions/${s.file}`;
+  if (!existsSync(path)) {
+    fail(`${where}: no file content/sessions/${s.file}`);
+    continue;
+  }
+  written++;
+  const { lesson, errors } = parseLesson(readFileSync(path, 'utf8'), s.file);
+  errors.forEach(fail);
+  if (lesson.id !== s.id) fail(`${s.file}: id "${lesson.id}" doesn't match the curriculum's "${s.id}"`);
+  if (lesson.track !== s.track) fail(`${s.file}: track "${lesson.track}" doesn't match the curriculum's "${s.track}"`);
+}
+const placed = cur.weeks.flatMap((w) => w.sessions);
+for (const id of placed) if (!sessionIds.has(id)) fail(`curriculum: week lists unknown session "${id}"`);
+for (const id of sessionIds) if (placed.filter((p) => p === id).length !== 1) fail(`curriculum: "${id}" must appear in exactly one week`);
+for (const f of readdirSync(LEARN + 'content/sessions')) {
+  if (!cur.sessions.some((s) => s.file === f)) fail(`content/sessions/${f} isn't listed in the curriculum`);
 }
 
 if (problems.length) {
   console.error(problems.map((p) => `✗ ${p}`).join('\n'));
   process.exit(1);
 }
-console.log(`✓ ${games.length} games, all tapes play, service worker shell complete`);
+console.log(`✓ ${games.length} games, all tapes play, service worker shells complete`);
+console.log(`✓ Why Not That: ${cur.sessions.length} sessions mapped, ${written} written, all lessons parse`);

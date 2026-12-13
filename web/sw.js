@@ -5,7 +5,7 @@
 // this app's prefix are ever cleared.
 
 const PREFIX = 'mnbglibrary-';
-const VERSION = `${PREFIX}v9`;
+const VERSION = `${PREFIX}v10`;
 const SHELL = [
   './',
   './index.html',
@@ -28,6 +28,7 @@ const SHELL = [
   './js/tapes/feud.js',
   './js/tapes/bots.js',
   './js/tapes/slasher.js',
+  './js/tapes/think.js',
   './icons/icon.svg',
   './icons/icon-32.png',
   './icons/icon-180.png',
@@ -58,6 +59,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   const scope = new URL(self.registration.scope);
   if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
+  // Apps living inside the library's folder (Why Not That, at learn/) run
+  // their own service worker; leave their requests alone.
+  if (url.pathname.startsWith(scope.pathname + 'learn/')) return;
 
   // The page and the catalogue: network first, so a new game shows up as
   // soon as it is added, with the cached copy when offline.
