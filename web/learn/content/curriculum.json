@@ -1,0 +1,737 @@
+{
+ "tracks": [
+  {
+   "id": "orient",
+   "name": "Orientation",
+   "short": "Start",
+   "color": "#b08d57",
+   "blurb": "How to reason about a technical decision, and the numbers you estimate with."
+  },
+  {
+   "id": "algo",
+   "name": "Algorithmic thinking",
+   "short": "Algo",
+   "color": "#2bb5a8",
+   "blurb": "Patterns and invariants: recognising which tool fits and why, not memorising solutions. Ends in practical, staged problems."
+  },
+  {
+   "id": "llm",
+   "name": "Transformers, now",
+   "short": "LLM",
+   "color": "#a77bdb",
+   "blurb": "From BERT and vanilla attention to how today's models are built and trained."
+  },
+  {
+   "id": "infer",
+   "name": "Inference and serving",
+   "short": "Serve",
+   "color": "#e8684f",
+   "blurb": "What makes generation slow or expensive, and every lever for fixing it."
+  },
+  {
+   "id": "applied",
+   "name": "Building with LLMs",
+   "short": "Build",
+   "color": "#e0952b",
+   "blurb": "Prompts, tools, RAG, evals and agents: the daily work of a forward deployed engineer."
+  },
+  {
+   "id": "systems",
+   "name": "Systems and AWS",
+   "short": "Systems",
+   "color": "#4caf6a",
+   "blurb": "System design and the cloud services you choose between, with the trade-offs that decide it."
+  },
+  {
+   "id": "safety",
+   "name": "Safety and alignment",
+   "short": "Safety",
+   "color": "#5b8def",
+   "blurb": "Why alignment is an engineering problem, and how labs evaluate and defend models."
+  },
+  {
+   "id": "interview",
+   "name": "Interview practice",
+   "short": "Interview",
+   "color": "#d9649a",
+   "blurb": "Thinking out loud, mock rounds and the stories you tell."
+  },
+  {
+   "id": "capstone",
+   "name": "Capstone: Ask the Docs",
+   "short": "Project",
+   "color": "#c9a227",
+   "blurb": "One system built across the weeks; each stage uses what you just learned."
+  }
+ ],
+ "capstone": "Across the weeks you design one real system: **Ask the Docs**, an assistant that answers employees' questions from internal documents, with citations, then grows into an agent that can act. Each stage comes right after the lessons it needs. Together they make a design doc and an agent-ready build spec you could hand to a coding agent.",
+ "weeks": [
+  {
+   "n": 1,
+   "title": "How to think about it",
+   "sessions": [
+    "o-decision-loop",
+    "o-estimation",
+    "a-hashing",
+    "p-prompts-as-specs",
+    "l-decoder-only"
+   ]
+  },
+  {
+   "n": 2,
+   "title": "Foundations under load",
+   "sessions": [
+    "y-design-method",
+    "a-two-pointers",
+    "l-kv-cache",
+    "p-rag-when",
+    "c-1-requirements"
+   ]
+  },
+  {
+   "n": 3,
+   "title": "Retrieval and memory",
+   "sessions": [
+    "i-prefill-decode",
+    "a-sliding-window",
+    "p-chunking",
+    "y-storage",
+    "l-tokenization"
+   ]
+  },
+  {
+   "n": 4,
+   "title": "Search that works",
+   "sessions": [
+    "p-retrieval",
+    "a-binary-search",
+    "y-compute",
+    "c-2-ingestion",
+    "i-batching"
+   ]
+  },
+  {
+   "n": 5,
+   "title": "Grounded answers",
+   "sessions": [
+    "p-grounding",
+    "a-stacks",
+    "l-positions",
+    "y-async",
+    "c-3-retrieval"
+   ]
+  },
+  {
+   "n": 6,
+   "title": "Measuring quality",
+   "sessions": [
+    "p-evals-golden",
+    "a-heaps",
+    "l-efficient-attention",
+    "p-llm-judge",
+    "c-4-generation"
+   ]
+  },
+  {
+   "n": 7,
+   "title": "Tools and agents",
+   "sessions": [
+    "p-tools",
+    "a-graphs",
+    "p-agents-loop",
+    "y-caching",
+    "c-5-evals"
+   ]
+  },
+  {
+   "n": 8,
+   "title": "Agents in production",
+   "sessions": [
+    "p-context",
+    "a-topo",
+    "p-agent-reliability",
+    "i-quantization",
+    "p-injection"
+   ]
+  },
+  {
+   "n": 9,
+   "title": "Scale",
+   "sessions": [
+    "y-scaling-data",
+    "a-dp-state",
+    "l-norms",
+    "c-6-agent",
+    "y-rate-limits"
+   ]
+  },
+  {
+   "n": 10,
+   "title": "Serving economics",
+   "sessions": [
+    "i-speculative",
+    "a-greedy",
+    "i-decoding",
+    "i-cost",
+    "c-7-serving"
+   ]
+  },
+  {
+   "n": 11,
+   "title": "Training at scale",
+   "sessions": [
+    "l-moe",
+    "a-structures",
+    "l-scaling",
+    "l-parallelism",
+    "y-network-iam"
+   ]
+  },
+  {
+   "n": 12,
+   "title": "Alignment",
+   "sessions": [
+    "l-post-training",
+    "s-reward-hacking",
+    "s-constitutional",
+    "a-kv-store",
+    "y-observability"
+   ]
+  },
+  {
+   "n": 13,
+   "title": "Safety and shipping",
+   "sessions": [
+    "s-red-team",
+    "s-interp",
+    "a-concurrency",
+    "y-cost",
+    "c-8-launch"
+   ]
+  },
+  {
+   "n": 14,
+   "title": "Interview ready",
+   "sessions": [
+    "s-scaling-policy",
+    "s-misuse",
+    "v-think-aloud",
+    "v-design-mock",
+    "v-ml-mock",
+    "v-stories",
+    "v-mock-day"
+   ]
+  }
+ ],
+ "sessions": [
+  {
+   "id": "o-decision-loop",
+   "track": "orient",
+   "title": "Why this, and not that",
+   "minutes": 45,
+   "summary": "A method for any technical decision: constraints first, options second, and knowing what would change your mind.",
+   "file": "o-decision-loop.txt"
+  },
+  {
+   "id": "o-estimation",
+   "track": "orient",
+   "title": "Numbers you can estimate with",
+   "minutes": 50,
+   "summary": "Latency, memory, tokens, FLOPs and dollars: the handful of figures that make back-of-envelope answers work.",
+   "file": "o-estimation.txt"
+  },
+  {
+   "id": "a-hashing",
+   "track": "algo",
+   "title": "What do I need to look up fast?",
+   "minutes": 45,
+   "summary": "Hash maps and sets as a way of thinking: trading memory for time, and when sorting or a counter is the better call.",
+   "file": "a-hashing.txt"
+  },
+  {
+   "id": "p-prompts-as-specs",
+   "track": "applied",
+   "title": "Prompts are specs",
+   "minutes": 50,
+   "summary": "Writing a prompt the way you'd brief a sharp new colleague: structure, examples, output contracts, and how to tell it works.",
+   "file": "p-prompts-as-specs.txt"
+  },
+  {
+   "id": "l-decoder-only",
+   "track": "llm",
+   "title": "From BERT to GPT: why decoder-only won",
+   "minutes": 50,
+   "summary": "Encoder, decoder, encoder-decoder: what each objective learns, and why nearly every frontier model is decoder-only.",
+   "file": "l-decoder-only.txt"
+  },
+  {
+   "id": "y-design-method",
+   "track": "systems",
+   "title": "A method for system design",
+   "minutes": 50,
+   "summary": "Requirements, numbers, API, data, scale, failure: a repeatable path through any design question."
+  },
+  {
+   "id": "a-two-pointers",
+   "track": "algo",
+   "title": "Two pointers and sorted invariants",
+   "minutes": 45,
+   "summary": "When sorted order lets two indices replace a nested loop, and how to prove you didn't skip the answer."
+  },
+  {
+   "id": "l-kv-cache",
+   "track": "llm",
+   "title": "Attention cost and the KV cache",
+   "minutes": 50,
+   "summary": "Where the quadratic really bites, what the KV cache saves, and the memory arithmetic behind long context."
+  },
+  {
+   "id": "p-rag-when",
+   "track": "applied",
+   "title": "RAG, fine-tuning or long context?",
+   "minutes": 50,
+   "summary": "Three ways to give a model knowledge, and the questions that pick between them."
+  },
+  {
+   "id": "c-1-requirements",
+   "track": "capstone",
+   "title": "Stage 1: requirements and numbers",
+   "minutes": 55,
+   "summary": "Users, documents, traffic, latency and budget for an internal assistant, turned into a first design."
+  },
+  {
+   "id": "i-prefill-decode",
+   "track": "infer",
+   "title": "Prefill vs decode",
+   "minutes": 45,
+   "summary": "Why the first token and the rest behave so differently: compute-bound vs memory-bound generation."
+  },
+  {
+   "id": "a-sliding-window",
+   "track": "algo",
+   "title": "Sliding windows",
+   "minutes": 45,
+   "summary": "When a window can grow and shrink monotonically, and the cases where it can't."
+  },
+  {
+   "id": "p-chunking",
+   "track": "applied",
+   "title": "Chunking and embeddings",
+   "minutes": 50,
+   "summary": "How to cut documents and embed them, and the failure modes each choice creates."
+  },
+  {
+   "id": "y-storage",
+   "track": "systems",
+   "title": "Choosing storage on AWS",
+   "minutes": 50,
+   "summary": "S3, DynamoDB, Aurora, OpenSearch, pgvector: access patterns decide, not fashion."
+  },
+  {
+   "id": "l-tokenization",
+   "track": "llm",
+   "title": "Tokenization and its costs",
+   "minutes": 40,
+   "summary": "BPE, vocabulary size, and why tokens shape price, latency and odd model behaviour."
+  },
+  {
+   "id": "p-retrieval",
+   "track": "applied",
+   "title": "Retrieval: sparse, dense, hybrid",
+   "minutes": 50,
+   "summary": "BM25, embeddings, hybrid search and reranking: what each catches and misses."
+  },
+  {
+   "id": "a-binary-search",
+   "track": "algo",
+   "title": "Binary search on the answer",
+   "minutes": 45,
+   "summary": "Searching a space of answers instead of an array, and spotting monotonicity."
+  },
+  {
+   "id": "y-compute",
+   "track": "systems",
+   "title": "Choosing compute on AWS",
+   "minutes": 50,
+   "summary": "Lambda, Fargate, EKS, GPU instances, SageMaker, Bedrock: matching workload to platform."
+  },
+  {
+   "id": "c-2-ingestion",
+   "track": "capstone",
+   "title": "Stage 2: the ingestion pipeline",
+   "minutes": 55,
+   "summary": "Getting documents in, kept fresh and permission-aware, on AWS."
+  },
+  {
+   "id": "i-batching",
+   "track": "infer",
+   "title": "Batching and PagedAttention",
+   "minutes": 45,
+   "summary": "Static vs continuous batching, and how paging the KV cache raised throughput."
+  },
+  {
+   "id": "p-grounding",
+   "track": "applied",
+   "title": "Grounded answers and citations",
+   "minutes": 45,
+   "summary": "Making answers traceable, and teaching the system to say it doesn't know."
+  },
+  {
+   "id": "a-stacks",
+   "track": "algo",
+   "title": "Stacks and monotonic stacks",
+   "minutes": 45,
+   "summary": "Nesting, undo, and the next-greater-element family."
+  },
+  {
+   "id": "l-positions",
+   "track": "llm",
+   "title": "Positions: from sinusoids to RoPE",
+   "minutes": 45,
+   "summary": "How models know word order, and how context windows get stretched."
+  },
+  {
+   "id": "y-async",
+   "track": "systems",
+   "title": "Queues, events and back-pressure",
+   "minutes": 50,
+   "summary": "SQS, SNS, EventBridge, Kinesis, idempotency and what happens when consumers fall behind."
+  },
+  {
+   "id": "c-3-retrieval",
+   "track": "capstone",
+   "title": "Stage 3: retrieval design",
+   "minutes": 55,
+   "summary": "Chunking, indexing and hybrid search for the assistant, with numbers."
+  },
+  {
+   "id": "p-evals-golden",
+   "track": "applied",
+   "title": "Evals I: golden sets and metrics",
+   "minutes": 50,
+   "summary": "Building an eval set worth trusting, and retrieval metrics that mean something."
+  },
+  {
+   "id": "a-heaps",
+   "track": "algo",
+   "title": "Heaps, top-k and streams",
+   "minutes": 45,
+   "summary": "Keeping the best k of a stream, merging sorted inputs, and scheduling."
+  },
+  {
+   "id": "l-efficient-attention",
+   "track": "llm",
+   "title": "Efficient attention: GQA and FlashAttention",
+   "minutes": 50,
+   "summary": "Fewer KV heads, IO-aware kernels and sliding windows: what each saves."
+  },
+  {
+   "id": "p-llm-judge",
+   "track": "applied",
+   "title": "Evals II: LLM as judge",
+   "minutes": 45,
+   "summary": "Using models to grade models: biases, calibration and regression testing."
+  },
+  {
+   "id": "c-4-generation",
+   "track": "capstone",
+   "title": "Stage 4: answers with citations",
+   "minutes": 55,
+   "summary": "Prompting, citing and refusing for the assistant."
+  },
+  {
+   "id": "p-tools",
+   "track": "applied",
+   "title": "Tool use and structured output",
+   "minutes": 45,
+   "summary": "Designing tool interfaces a model uses well, and getting reliable structure back."
+  },
+  {
+   "id": "a-graphs",
+   "track": "algo",
+   "title": "Graphs: BFS, DFS, Dijkstra",
+   "minutes": 50,
+   "summary": "Picking the traversal from the question and the edge weights."
+  },
+  {
+   "id": "p-agents-loop",
+   "track": "applied",
+   "title": "Agents I: workflow or agent?",
+   "minutes": 50,
+   "summary": "When to let the model drive, and how the agent loop works."
+  },
+  {
+   "id": "y-caching",
+   "track": "systems",
+   "title": "Caching, including for LLMs",
+   "minutes": 45,
+   "summary": "What to cache, invalidation, and prompt and semantic caching."
+  },
+  {
+   "id": "c-5-evals",
+   "track": "capstone",
+   "title": "Stage 5: the eval harness",
+   "minutes": 55,
+   "summary": "A golden set, metrics and CI regression checks for the assistant."
+  },
+  {
+   "id": "p-context",
+   "track": "applied",
+   "title": "Agents II: context engineering",
+   "minutes": 50,
+   "summary": "What goes in the context window, memory, sub-agents and MCP."
+  },
+  {
+   "id": "a-topo",
+   "track": "algo",
+   "title": "Dependencies and topological order",
+   "minutes": 45,
+   "summary": "Build systems, course schedules and cycle detection."
+  },
+  {
+   "id": "p-agent-reliability",
+   "track": "applied",
+   "title": "Agents III: reliability",
+   "minutes": 50,
+   "summary": "Retries, idempotency, budgets and humans in the loop."
+  },
+  {
+   "id": "i-quantization",
+   "track": "infer",
+   "title": "Quantization",
+   "minutes": 45,
+   "summary": "int8, int4, fp8: what you save, and what breaks."
+  },
+  {
+   "id": "p-injection",
+   "track": "applied",
+   "title": "Prompt injection and data leaks",
+   "minutes": 50,
+   "summary": "How agents and RAG get hijacked, and defence in depth."
+  },
+  {
+   "id": "y-scaling-data",
+   "track": "systems",
+   "title": "Sharding, replication and consistency",
+   "minutes": 50,
+   "summary": "Scaling data stores and the consistency you give up."
+  },
+  {
+   "id": "a-dp-state",
+   "track": "algo",
+   "title": "Dynamic programming: defining the state",
+   "minutes": 55,
+   "summary": "The hard part of DP is the state. Practising that, not the tabulation."
+  },
+  {
+   "id": "l-norms",
+   "track": "llm",
+   "title": "Why today's defaults: pre-LN, RMSNorm, SwiGLU",
+   "minutes": 40,
+   "summary": "The small architecture choices that make big models train stably."
+  },
+  {
+   "id": "c-6-agent",
+   "track": "capstone",
+   "title": "Stage 6: from Q&A to agent",
+   "minutes": 55,
+   "summary": "Adding tools to the assistant without opening it to injection."
+  },
+  {
+   "id": "y-rate-limits",
+   "track": "systems",
+   "title": "Rate limiting an LLM gateway",
+   "minutes": 45,
+   "summary": "Token buckets, quotas and fairness when the scarce resource is tokens."
+  },
+  {
+   "id": "i-speculative",
+   "track": "infer",
+   "title": "Speculative decoding",
+   "minutes": 40,
+   "summary": "Guess cheaply, verify in parallel: when it speeds things up."
+  },
+  {
+   "id": "a-greedy",
+   "track": "algo",
+   "title": "Greedy: when it works and when it lies",
+   "minutes": 45,
+   "summary": "Exchange arguments, and the counterexample habit."
+  },
+  {
+   "id": "i-decoding",
+   "track": "infer",
+   "title": "Sampling and constrained decoding",
+   "minutes": 40,
+   "summary": "Temperature, top-p and grammars: controlling what comes out."
+  },
+  {
+   "id": "i-cost",
+   "track": "infer",
+   "title": "Cost and capacity math",
+   "minutes": 50,
+   "summary": "Tokens per second per GPU, API vs self-hosting, and prompt caching."
+  },
+  {
+   "id": "c-7-serving",
+   "track": "capstone",
+   "title": "Stage 7: serving at scale",
+   "minutes": 55,
+   "summary": "API or open model, caching and cost for the assistant at 10x traffic."
+  },
+  {
+   "id": "l-moe",
+   "track": "llm",
+   "title": "Mixture of experts",
+   "minutes": 45,
+   "summary": "Routing, capacity and why sparse models are cheaper to run than their size suggests."
+  },
+  {
+   "id": "a-structures",
+   "track": "algo",
+   "title": "Union-find, tries, intervals",
+   "minutes": 50,
+   "summary": "Picking the structure that makes the problem easy."
+  },
+  {
+   "id": "l-scaling",
+   "track": "llm",
+   "title": "Scaling laws and compute budgets",
+   "minutes": 50,
+   "summary": "6ND, Chinchilla, and spending a fixed compute budget well."
+  },
+  {
+   "id": "l-parallelism",
+   "track": "llm",
+   "title": "Distributed training",
+   "minutes": 50,
+   "summary": "Data, tensor and pipeline parallelism, FSDP and ZeRO: chosen by bottleneck."
+  },
+  {
+   "id": "y-network-iam",
+   "track": "systems",
+   "title": "Networks, IAM and secrets",
+   "minutes": 45,
+   "summary": "VPCs, least privilege and keeping keys out of code."
+  },
+  {
+   "id": "l-post-training",
+   "track": "llm",
+   "title": "Post-training: SFT, RLHF, DPO and beyond",
+   "minutes": 55,
+   "summary": "Turning a base model into an assistant, and reasoning models trained with RL."
+  },
+  {
+   "id": "s-reward-hacking",
+   "track": "safety",
+   "title": "Specification gaming and reward hacking",
+   "minutes": 45,
+   "summary": "Why optimising a proxy goes wrong, with real examples."
+  },
+  {
+   "id": "s-constitutional",
+   "track": "safety",
+   "title": "Constitutional AI and RLAIF",
+   "minutes": 45,
+   "summary": "Training with written principles and AI feedback."
+  },
+  {
+   "id": "a-kv-store",
+   "track": "algo",
+   "title": "Practical: an in-memory store, in levels",
+   "minutes": 60,
+   "summary": "A staged problem like practical coding rounds: TTL, transactions, snapshots."
+  },
+  {
+   "id": "y-observability",
+   "track": "systems",
+   "title": "Observability and reliability",
+   "minutes": 45,
+   "summary": "SLOs, metrics, logs and traces, and graceful degradation."
+  },
+  {
+   "id": "s-red-team",
+   "track": "safety",
+   "title": "Red-teaming and capability evals",
+   "minutes": 45,
+   "summary": "Designing evals for what a model should not be able to do."
+  },
+  {
+   "id": "s-interp",
+   "track": "safety",
+   "title": "Interpretability, intuitively",
+   "minutes": 45,
+   "summary": "Features, superposition, sparse autoencoders and circuits."
+  },
+  {
+   "id": "a-concurrency",
+   "track": "algo",
+   "title": "Concurrency: races and locks",
+   "minutes": 50,
+   "summary": "A thread-safe cache and rate limiter, reasoned about carefully."
+  },
+  {
+   "id": "y-cost",
+   "track": "systems",
+   "title": "Cloud cost thinking",
+   "minutes": 40,
+   "summary": "GPUs, reservations, spot and egress: where the money goes."
+  },
+  {
+   "id": "c-8-launch",
+   "track": "capstone",
+   "title": "Stage 8: safety review and launch",
+   "minutes": 55,
+   "summary": "Risks, mitigations, rollout and the final design doc."
+  },
+  {
+   "id": "s-scaling-policy",
+   "track": "safety",
+   "title": "Responsible scaling and safety cases",
+   "minutes": 40,
+   "summary": "Capability thresholds and arguing a system is safe enough."
+  },
+  {
+   "id": "s-misuse",
+   "track": "safety",
+   "title": "Misuse and layered defences",
+   "minutes": 40,
+   "summary": "Jailbreaks, classifiers and defence in depth."
+  },
+  {
+   "id": "v-think-aloud",
+   "track": "interview",
+   "title": "Thinking out loud",
+   "minutes": 40,
+   "summary": "Structuring a coding answer so the interviewer sees your reasoning."
+  },
+  {
+   "id": "v-design-mock",
+   "track": "interview",
+   "title": "Mock: LLM product design",
+   "minutes": 60,
+   "summary": "A full system design round for an LLM product."
+  },
+  {
+   "id": "v-ml-mock",
+   "track": "interview",
+   "title": "Mock: ML system design",
+   "minutes": 60,
+   "summary": "A full ML design round: data, model, evaluation, deployment."
+  },
+  {
+   "id": "v-stories",
+   "track": "interview",
+   "title": "Your story bank",
+   "minutes": 45,
+   "summary": "Behavioural answers, values, and why this company."
+  },
+  {
+   "id": "v-mock-day",
+   "track": "interview",
+   "title": "Mock day",
+   "minutes": 90,
+   "summary": "A timed mixed round to finish."
+  }
+ ]
+}
