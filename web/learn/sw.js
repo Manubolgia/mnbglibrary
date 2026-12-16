@@ -5,7 +5,7 @@
 // carrying this app's prefix are ever cleared.
 
 const PREFIX = 'whynotthat-';
-const VERSION = `${PREFIX}v1`;
+const VERSION = `${PREFIX}v2`;
 const SHELL = [
   './',
   './index.html',

@@ -92,6 +92,78 @@ export function toast(text) {
   }, 2400);
 }
 
+// Screens never scroll. Content is written to fit a phone (tools/check.mjs
+// keeps every field within a word budget); this is the safety net for small
+// or landscape screens: it shrinks the stage's type until everything fits,
+// and only as a last resort lets the stage scroll rather than cut text off.
+const MIN_FIT = 0.74;
+export function autofit(stage) {
+  let queued = false;
+  const run = () => {
+    queued = false;
+    if (!stage.isConnected) return stop();
+    stage.classList.remove('overflowing');
+    const fits = (k) => {
+      stage.style.setProperty('--fit', k.toFixed(3));
+      return stage.scrollHeight <= stage.clientHeight + 1;
+    };
+    // The largest type that fits, to within 1%.
+    let k = 1;
+    if (!fits(1)) {
+      let lo = MIN_FIT;
+      let hi = 1;
+      while (hi - lo > 0.01) {
+        const mid = (lo + hi) / 2;
+        if (fits(mid)) lo = mid;
+        else hi = mid;
+      }
+      k = lo;
+      if (!fits(k)) stage.classList.add('overflowing');
+    }
+    stage.dataset.fit = k.toFixed(2);
+  };
+  const queue = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(run);
+  };
+  const ro = new ResizeObserver(queue);
+  ro.observe(stage);
+  const mo = new MutationObserver(queue);
+  mo.observe(stage, { childList: true, subtree: true, characterData: true });
+  function stop() {
+    ro.disconnect();
+    mo.disconnect();
+  }
+  run();
+  return queue;
+}
+
+// Horizontal swipes on a pager.
+export function swipe(el, onPrev, onNext) {
+  let x0 = null;
+  let y0 = 0;
+  el.addEventListener(
+    'touchstart',
+    (e) => {
+      x0 = e.touches[0].clientX;
+      y0 = e.touches[0].clientY;
+    },
+    { passive: true },
+  );
+  el.addEventListener(
+    'touchend',
+    (e) => {
+      if (x0 === null) return;
+      const dx = e.changedTouches[0].clientX - x0;
+      const dy = e.changedTouches[0].clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) (dx < 0 ? onNext : onPrev)?.();
+    },
+    { passive: true },
+  );
+}
+
 export function download(name, text, type = 'application/json') {
   const a = h('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name });
   document.body.append(a);

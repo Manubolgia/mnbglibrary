@@ -1,304 +1,230 @@
 id: o-decision-loop
 title: Why this, and not that
 track: orient
-minutes: 45
-summary: A method for any technical decision: constraints first, options second, and knowing what would change your mind.
-goal: Ask the questions that actually decide a design, before proposing one
-goal: Compare options on explicit axes instead of gut feel
-goal: Say what evidence would change your answer, and tell one-way doors from two-way doors
+minutes: 12
+summary: Constraints first, options second, and knowing in advance what would change your mind.
+goal: Ask only the questions whose answers change the design
+goal: Build the measuring stick before the system
+goal: Name your switch conditions before you start
 
 ::: brief
-You are a forward deployed engineer. Your first customer meeting is with the head of operations at a mid-size insurance company. She opens with:
+An insurer's head of operations:
 
-> "We get about **4,000 claim emails a day**. Six people read them and route each one to one of **12 queues**: motor, home, travel, fraud, legal, and so on. We're two days behind. Can AI fix this?"
+> "We get **4,000 claim emails a day**. Six people route each one to one of **12 queues**. We're two days behind. Can AI fix this?"
 
-There is a strong pull to answer with a technology. Fine-tune a model! Build an agent! This session is about resisting that pull for exactly as long as it takes to ask the right questions, then deciding quickly, for reasons you can state.
-
-Every later session uses the loop you learn here. Interviewers for forward deployed and ML engineering roles grade the path you take more than where you land.
+You're the engineer in the room.
 :::
 
 ::: cold
-Gut reaction, before any teaching: what would you do first?
-
-[ ] Fine-tune a classifier on their historical emails
-[ ] Write a prompt for an LLM with the 12 queue descriptions and try it
-[ ] Build an agent that reads each email and files it in their claims system
-[ ] Ask a handful of questions before picking any approach
+What do you do first?
+[ ] Fine-tune a classifier on their old emails
+[ ] Prompt an LLM with the 12 queue descriptions
+[ ] Build an agent that files each email itself
+[ ] Ask a few questions, then pick
 ---
-Asking first is right, but only for a few minutes, and only questions whose answers would change what you build. Then the strongest first build is usually the cheapest thing you can **measure**: a labelled evaluation set, a prompted LLM and a quick classical baseline, shown to the triagers as suggestions. Fine-tuning and automation come later, when measurements say they are worth it.
+Ask, but only questions whose answers change the build. Then build the cheapest thing you can **measure**.
 :::
 
-::: read title="The decision loop"
-Most bad technical decisions are not wrong answers. They are answers to an unasked question. A loop that avoids that:
-
-1. **Goal and success metric.** What outcome, measured how? "Same-day triage" is a goal; "as accurate as possible" is not a metric.
-2. **Constraints.** Hard ones (law, data residency, budget ceilings, latency limits) and soft ones (team skills, deadlines). Hard constraints remove options; soft ones weigh them.
-3. **Options.** At least three, and one should be boring: the simple baseline, or not using ML at all.
-4. **Trade-offs on explicit axes.** Quality, latency, cost, time to build, operational burden, risk, reversibility.
-5. **Decide, and say what would change your mind.** "I'd start with X; if the eval shows Y, I'd switch to Z."
-6. **Validate cheaply, then iterate.** The first build exists to produce information.
-
-The phrase to keep in your head is the one the app is named after: for every choice, *why this, and not that?* If you can't name the runner-up and why it lost, you haven't decided; you've guessed.
+::: read title="The loop"
+1. **Metric.** What does "fixed" mean, as a number?
+2. **Constraints.** Hard ones delete options; soft ones weigh them.
+3. **Three options.** One of them boring.
+4. **Axes.** Quality, latency, cost, build time, risk, reversibility.
+5. **Decide.** And say what would change your mind.
 :::
 
-::: reasons title="The first questions"
-You get five minutes of questions before you have to propose something. Which questions are worth spending them on?
-[x] What does a mistake cost: is a misrouted email worse than a slow one?
-  -> Error costs set the whole design: how much automation is safe, which errors to optimise against, where humans stay in the loop.
-[x] Do you have past emails along with the queue each one finally ended up in?
-  -> Labelled history decides whether you can measure anything this week, and whether training a model is even possible.
-[x] How often do your own triagers disagree with each other?
-  -> Human agreement is the realistic ceiling and the baseline. If people disagree 10% of the time, a system at 90% agreement may be as good as it gets.
-[x] Where may this data be processed: which country, which vendors?
-  -> Claims contain personal and health data. Residency rules can eliminate whole categories of options, so you want this before you design.
-[~] How do the emails reach you today: shared inbox, ticketing tool, API?
-  -> Useful for integration planning, but it rarely changes which approach you pick.
-[!] Which is the most powerful model available right now?
-  -> Solution-first. The model is a variable you choose after you know the constraints and have an eval to compare candidates on.
-[!] Can we fine-tune a model on all of your emails?
-  -> Premature: it commits to a costly approach before you know whether a cheap one is enough, or whether the labels are clean.
-[!] Should the AI also reply to the customers while it's at it?
-  -> Scope creep in the first meeting. Solve the stated problem first; extra scope multiplies risk.
-[o] How many employees does the company have in total?
-  -> True information, but it doesn't move any decision about triage.
+::: reasons title="Five minutes of questions"
+Which are worth asking now?
+[x] Is a misrouted email worse than a slow one?
+  -> Error costs decide how much automation is safe and which mistakes to prevent first.
+[x] Do you have past emails with their final queue?
+  -> Labels decide whether you can measure anything this week.
+[x] How often do two triagers disagree?
+  -> Human agreement is your baseline, and roughly your ceiling.
+[x] Where may this data be processed?
+  -> Claims hold health data. Residency rules can delete whole options.
+[!] Which model is the most powerful right now?
+  -> Solution-first. The model is a variable you choose once you can measure.
+[!] Should it also reply to customers?
+  -> Scope creep in meeting one. Solve the stated problem first.
 ---
-Good discovery questions share a property: **each answer would change what you build**. Error costs, labels, the human baseline and data constraints all do. Model names and stretch goals don't, yet.
+A question is worth asking when **each possible answer would change what you build**.
 :::
 
-::: read title="What you learn"
-Her answers:
-
-- They have **18 months of emails** (about 1.5 million) with the final queue recorded in the claims system.
-- Triagers **disagree about 8%** of the time when two of them route the same email.
-- A misrouted email loses about a day while someone notices and re-routes it. **Fraud and legal are special:** sending something there by mistake is cheap, but *missing* a real fraud or legal email is expensive.
-- Data must stay in the **EU**. IT can give you an API that receives each email and can set its queue.
-
-Notice how much these change the picture. Labels exist, so you can measure. There is an 8% noise floor. Costs are **asymmetric** for two queues, so overall accuracy is the wrong single number.
+::: read title="Her answers"
+- **18 months** of emails, each with its final queue: ~1.5M labels.
+- Two triagers disagree on **8%** of emails.
+- A misroute costs a day. **Missing fraud or legal is expensive**; a false alarm there is cheap.
+- Data must stay in the **EU**.
 :::
 
-::: choice title="The first version"
-Given what you now know, what do you build first?
-[x] A 500-email labelled eval set, then a prompted LLM and a quick classical baseline compared on it, with predictions shown to triagers as suggestions
-  -> Fast to build (days), produces a measured answer to "is this good enough?", keeps humans deciding, and the eval set is reused by every later version.
-[~] Fine-tune a BERT-style classifier on the 1.5M labelled emails straight away
-  -> Defensible: with this much labelled data it may well end up the best and cheapest option. But you'd spend weeks cleaning noisy labels before learning whether the queues are even well defined. Better as version two, chosen because the eval says so.
-[ ] An agent that reads each email, routes it, and replies to the customer
-  -> Maximum risk with zero measurements. Autonomy and customer-facing replies are things to earn, not starting points.
-[ ] Fine-tune a 7B open-weight LLM on all 1.5M emails
-  -> Expensive to train and serve for a 12-way classification problem, and still unmeasured. A generative model is overkill when a label is the whole output.
+::: choice title="Version one"
+What do you build first?
+[x] A 500-email test set, then a prompted LLM and a simple baseline scored on it
+  -> Days, not weeks. You get a measured answer, and the test set judges every later version.
+[~] Fine-tune a BERT-style classifier on the 1.5M labelled emails
+  -> May well win in the end, but only after weeks of label cleaning, before you know the queues are well defined.
+[ ] An agent that routes and replies on its own
+  -> Maximum risk, zero measurement. Autonomy is earned.
+[ ] Fine-tune a 7B LLM on all the emails
+  -> A generative model to output one of 12 labels: costly to train and serve, and still unmeasured.
 ---
-The pattern: **build the measuring stick first**, then try the cheapest candidates against it. A labelled eval set turns every later argument ("would fine-tuning help?") from opinion into a number.
+Build the measuring stick first. Every later argument becomes a number.
 :::
 
-::: read title="Putting options on axes"
-Writing the comparison down makes the trade-offs explicit:
+::: read title="Two options on axes"
+| | Prompted LLM | Fine-tuned encoder |
+|---|---|---|
+| First result | hours | weeks |
+| Labels needed | a few examples | thousands, clean |
+| Cost per email | ~0.5¢ | ~0 |
+| Latency | ~1 s | ~10 ms |
+| A new queue | edit the prompt | retrain |
 
-| | Prompted LLM | Fine-tuned encoder | Classical (TF-IDF + logistic regression) |
-|---|---|---|---|
-| Time to first result | hours | weeks | a day |
-| Needs labelled data | a few examples | lots, clean | lots |
-| Cost per email | highest | very low | near zero |
-| Latency | ~1 s | ~10 ms | ~1 ms |
-| Handles a new queue | edit the prompt | retrain | retrain |
-| Explains itself | can give a reason | no | weakly |
-
-No column wins everywhere. That is normal. Your job is to say which axes matter *for this customer*: here, time to a measured result and handling sensitive queues matter more than cost per email, which is tiny either way (you'll check that next).
+Neither wins everywhere. What matters is which axes this customer cares about.
 :::
 
-::: estimate answer=19 unit="$ per day" tol=1.6
-Rough cost of the prompted LLM. Assume:
-
-- 4,000 emails a day
-- each request is about **1,500 input tokens** (queue descriptions, a few examples, the email) and **20 output tokens** (the queue name)
-- illustrative prices: **$3 per million input tokens**, **$15 per million output tokens**
-
-What does it cost per day?
+::: estimate answer=19 unit="$/day" tol=1.6
+What does the prompted LLM cost per day?
+- 4,000 emails
+- 1,500 input and 20 output tokens each
+- $3 per million input tokens, $15 per million output
 ---
-Input: 4,000 × 1,500 = 6M tokens → 6 × $3 = **$18**. Output: 4,000 × 20 = 80k tokens → 0.08 × $15 = **$1.20**. About **$19 a day**, under $600 a month.
-
-Compare that with six people's salaries. At this volume, cost is not what decides the approach; quality and risk are. Two habits to keep: estimate before you argue about cost, and notice that the fixed part of the prompt (queue descriptions and examples) repeats on every call, so prompt caching would cut most of the input cost.
+Input: 6M tokens × $3 = $18. Output: 80k tokens ≈ $1.20. **≈ $19 a day**, a rounding error next to six salaries. Cost doesn't decide this; quality and risk do.
 :::
 
-::: choice title="A constraint changes" twist="The customer's legal team rules that no claim data may leave their own AWS account in Frankfurt (eu-central-1)."
-What happens to your plan?
-[x] Keep the plan's shape, change where the model runs: a model endpoint available inside their account and region, or a self-hosted open-weight model, then re-run the same eval to check quality holds
-  -> The constraint changed *hosting*, not the problem. Because you built an eval set, swapping the model is a measured change, not a leap of faith.
+::: choice title="Plan B?" twist="Legal: no claim data may leave their own AWS account in Frankfurt."
+What happens to the plan?
+[x] Same plan; run the model inside their account and region, then re-score
+  -> The constraint changed hosting, not the problem. With a test set, swapping models is a measured change.
 [~] Switch to the fine-tuned encoder, hosted in their account
-  -> Also reasonable, and the new constraint makes it more attractive: small, cheap, easy to run in-account. Still worth comparing on the eval against an in-region LLM.
-[ ] Send the data to the external API anyway, since providers don't train on API data
-  -> A legal constraint is hard. Vendor training policies don't override where the customer is allowed to send data.
-[ ] Drop AI and recommend hiring more triagers
-  -> The constraint narrows the options; it doesn't remove them.
+  -> Reasonable, since it's small and easy to host. Still score it against an in-region LLM.
+[ ] Use the external API anyway; providers don't train on API data
+  -> A legal constraint is hard. A vendor's policy doesn't change where data may go.
+[ ] Drop AI and hire more triagers
+  -> The constraint narrows the options. It doesn't remove them.
 ---
-Hard constraints prune options. Notice what *didn't* change: the goal, the metric, the eval set, the human-in-the-loop rollout. Good early decisions survive constraint changes because they are about measurement, not about one vendor.
+Hard constraints prune options. Plans built on measurement survive them.
 :::
 
-::: reasons title="What would change your mind?"
-You start with the prompted LLM. Which findings should make you switch to a fine-tuned classifier?
-[x] On the eval, the LLM stays clearly below the human baseline on the high-volume queues, even after improving the prompt and examples
-  -> That is exactly the gap that thousands of labelled examples tend to close.
-[x] Volume grows 50× (a new market, say), so per-email LLM cost becomes material
-  -> At $19 a day nobody cares; at $1,000 a day a model that costs almost nothing per email starts to matter.
-[x] A latency requirement appears that a ~1 s API call can't meet
-  -> A small encoder answers in milliseconds.
-[x] The team has ML engineers who can own a training pipeline and retrain when queues change
-  -> A trained model is a system to maintain: data pipelines, retraining, drift monitoring. Without owners it rots.
-[!] Fine-tuning is always more accurate than prompting
-  -> Not true. It depends on data quality, the task, and the models compared. Measure.
-[!] A fine-tuned model sounds more impressive to the customer
-  -> Picking architecture for optics is how projects become expensive and fragile.
-[o] The fine-tuned model would have fewer parameters
-  -> Parameter count by itself isn't a goal. What matters is the cost, latency and quality that follow from it.
-[~] Prompt changes keep fixing one queue and breaking another
-  -> A real signal that prompting is near its limit, though first check whether the queue definitions themselves overlap.
+::: reasons title="When to switch"
+You start with the prompted LLM. Which findings should move you to a fine-tuned classifier?
+[x] It stays below the human baseline after prompt fixes
+  -> That's the gap thousands of labels tend to close.
+[x] Volume grows 50×, so per-email cost matters
+  -> $19 a day is noise; $1,000 a day isn't.
+[x] A new 50 ms latency requirement
+  -> A small encoder answers in milliseconds; an API call takes about a second.
+[x] The team can own a training pipeline
+  -> A trained model needs retraining and drift monitoring. Without owners it rots.
+[!] Fine-tuning is always more accurate
+  -> It depends on the data, the task and the models compared. Measure.
+[!] It sounds more impressive to the customer
+  -> Architecture chosen for optics gets expensive and fragile.
 ---
-Naming your switch conditions up front does two things. It makes your recommendation falsifiable, and in an interview it shows you know your first choice is a hypothesis.
+Stating switch conditions up front turns your first choice into a testable hypothesis.
 :::
 
-::: order title="The loop, in order"
-Put the steps of the decision loop in order.
-[1] Pin down the goal and how success is measured
-  -> Without a metric you can't compare anything.
-[2] Collect the constraints, hard and soft
-  -> Hard constraints delete options before you waste time on them.
-[3] List at least three options, including a boring one
-  -> The boring baseline is often the winner, and always a useful yardstick.
-[4] Compare them on explicit axes
-  -> Quality, latency, cost, time to build, operations, risk, reversibility.
-[5] Decide, and state what would change your mind
-  -> Commit, with switch conditions.
-[6] Validate cheaply and iterate
-  -> The first build exists to produce information.
+::: flaw title="Review the plan"
+A colleague's design doc. Tap the problems.
+[ ] Goal: same-day triage, down from two days behind.
+[!] Metric: as accurate as possible.
+  -> Not a metric. Set a target against the 92% human baseline, and recall targets for fraud and legal.
+[ ] Month one: predictions appear to triagers as suggestions.
+[ ] Test set: 500 emails, each labelled by two triagers.
+[!] Fraud and legal are handled like every other queue.
+  -> Missing them is expensive: they need high-recall thresholds or human review, and their own metric.
+[ ] A feature flag turns suggestions off.
 :::
 
-::: flaw title="Review a design doc"
-A colleague drafted the plan for this customer. Tap the lines that are problems.
-[ ] Goal: cut the triage backlog from two days to same day.
-[!] Success metric: the model should be as accurate as possible.
-  -> Not a metric. It needs a target relative to the human baseline (about 92% agreement here) and separate recall targets for fraud and legal.
-[!] We'll use the largest available model, so quality won't be an issue.
-  -> An untested assumption presented as a fact. Quality is something you measure, and model size isn't the only lever.
-[ ] For the first month, predictions appear to triagers as suggestions.
-[ ] We'll evaluate on 500 held-out emails, each labelled by two triagers.
-[!] Fraud and legal emails are handled like every other queue.
-  -> These have asymmetric costs. They need high-recall thresholds or mandatory human review, and their own metrics.
-[ ] Rollback: a feature flag turns the suggestions off.
----
-Three classic flaws: a goal posing as a metric, an assumption posing as a fact, and ignoring asymmetric error costs. You will meet all three again in later sessions.
-:::
-
-::: choice title="Which decision deserves the most care?"
-Some decisions are two-way doors (cheap to reverse), some are one-way doors. Which of these deserves the slowest, most careful deliberation?
-[x] Signing a contract that commits to fully automatic routing, with no human review, by a fixed date
-  -> Hard to reverse, made before any measurement exists, and with legal and customer consequences. A one-way door.
-[ ] The exact wording of the first prompt
-  -> Changeable in minutes. Decide fast and let the eval tell you.
-[ ] Whether the eval set has 500 or 800 emails
-  -> Easy to extend later. Pick a sensible number and move on.
+::: choice title="Where to slow down"
+Which decision deserves the most deliberation?
+[x] Signing a contract for fully automatic routing by a fixed date
+  -> Hard to reverse, made before any measurement, with legal consequences: a one-way door.
+[ ] The wording of the first prompt
+  -> Changeable in minutes. Let the test set decide.
+[ ] 500 or 800 emails in the test set
+  -> Easy to extend later.
 [ ] Which logging library the prototype uses
   -> Trivially reversible.
 ---
-Spend deliberation where reversal is expensive. Moving fast on two-way doors is not recklessness; it is what frees up time to be careful on the one-way doors.
+Move fast through two-way doors to buy time for the one-way ones.
 :::
 
 ::: choice title="In the interview"
-An interviewer asks: *"How would you build a system that routes support emails?"* What's the best use of your first two minutes?
-[x] Restate the goal, ask about volume, error costs, labelled data and constraints, then propose a simple measurable baseline and how you'd iterate
-  -> Shows the loop: you find what decides the design, then commit to something concrete and testable.
-[ ] Describe the most advanced architecture you know, in detail
-  -> Answers a question nobody asked, and you may have designed for the wrong constraints.
-[ ] Ask questions until every detail is clear before saying anything concrete
-  -> Questions are good, but endless questions read as avoidance. Ask the few that matter, then commit.
-[~] State a reasonable assumption for each unknown and move on
-  -> Better than freezing, and sometimes necessary when the interviewer won't answer. Say the assumptions out loud so they can redirect you.
-:::
-
-::: read title="What to take away"
-The loop in one breath: **goal and metric, constraints, three options, axes, decide with switch conditions, validate cheaply.**
-
-What you practised:
-
-- Discovery questions are judged by whether their answers would change the design.
-- Build the measuring stick (the eval set) before the system. It makes every later decision cheaper.
-- Hard constraints prune options; good early choices survive them.
-- A decision isn't finished until you can say what would change it.
-- Deliberate on one-way doors, move fast through two-way doors.
-
-Every session from here has the same shape: a realistic problem, a commitment before teaching, constraints that shift, and the question *why this, and not that?*
+"How would you build a system that routes support emails?" How do you spend the first two minutes?
+[x] Ask about volume, error costs, labels and constraints; then propose a measurable baseline
+  -> Find what decides the design, then commit to something testable.
+[~] State an assumption for each unknown and move on
+  -> Fine when the interviewer won't answer. Say them aloud so they can redirect you.
+[ ] Describe the most advanced architecture you know
+  -> Answers a question nobody asked, maybe under the wrong constraints.
+[ ] Keep asking until every detail is clear
+  -> A few questions show judgement. Endless ones read as avoidance.
 :::
 
 ::: decision
-choose: A prompted baseline measured on a labelled eval set
-over: Fine-tuning a model first
-when: You don't yet know whether the task is well defined or what "good enough" means
-because: It takes days, shows you where the errors are, and the eval set you build is reused by whatever comes next.
+choose: A prompted baseline scored on a labelled test set
+over: Fine-tuning first
+when: You don't yet know if the task is well defined or what "good enough" is
+because: It takes days, shows where errors are, and the test set judges whatever comes next.
 :::
 
 ::: decision
-choose: Predictions as suggestions with humans deciding
+choose: Predictions as suggestions, humans deciding
 over: Full automation from day one
-when: Errors are costly and accuracy hasn't been measured in production
-because: It is reversible, turns every correction into a label, and builds the trust you need to automate later.
+when: Errors are costly and accuracy is unmeasured in production
+because: It's reversible, every correction becomes a label, and it earns the trust to automate.
 :::
 
 ::: decision
 choose: Slow, careful deliberation
-over: Deciding quickly
+over: Deciding fast
 when: The decision is a one-way door: contracts, deleting data, public commitments
-because: Reversible choices can be fixed cheaply later; irreversible ones can't, so that is where care pays off.
+because: Reversible choices are cheap to fix later. Irreversible ones aren't.
 :::
 
 ::: card
-A customer asks for "AI to route our emails". Which question is most worth asking first?
+A customer asks for "AI to route our emails". Which question first?
 [x] What does a misrouted email cost compared with a slow one?
 [ ] Which model is the most capable right now?
 [ ] Can we fine-tune on all your emails?
 [ ] Should the system also reply to customers?
 ---
-Error costs decide how much automation is safe and what to optimise. The others are solution-first or scope creep.
+Error costs decide how much automation is safe and what to optimise.
 :::
 
 ::: card
-Two human triagers disagree on 8% of emails. What does that tell you?
-[x] Roughly 92% agreement is a realistic ceiling and the baseline to compare against
+Two triagers disagree on 8% of emails. What does that tell you?
+[x] ~92% agreement is the baseline, and roughly the ceiling
 [ ] The model must reach 100% to be useful
 [ ] The labels are useless for training
-[ ] You should fire one of the triagers
+[ ] One triager is doing it wrong
 ---
-Human agreement bounds what any system can show against those labels, and gives you a baseline.
+A system can't show much more agreement with noisy labels than people have with each other.
 :::
 
 ::: card
-A legal rule says data can't leave the customer's cloud account. What should change?
-[x] Where the model runs; the goal, eval and rollout plan stay
+Data can't leave the customer's cloud account. What changes?
+[x] Where the model runs; the goal, test set and rollout stay
 [ ] Everything: start the design over
 [ ] Nothing, since providers don't train on API data
 [ ] Abandon ML entirely
 ---
-Hard constraints prune options. Measurement-based plans survive them.
+Hard constraints prune options. Plans built on measurement survive them.
 :::
 
 ::: card
-Which of these is a one-way door?
-[x] Committing contractually to full automation by a fixed date
-[ ] The wording of a prompt
-[ ] The size of the eval set
-[ ] The logging library
----
-Hard to reverse, with legal and customer consequences. Deliberate there; move fast elsewhere.
-:::
-
-::: card
-"The model should be as accurate as possible." What's wrong with this success metric?
-[x] It has no target, no baseline, and treats all errors as equal
-[ ] Nothing, accuracy is the right metric
+"The model should be as accurate as possible." What's wrong with this metric?
+[x] No target, no baseline, and all errors count the same
+[ ] Nothing: accuracy is the right metric
 [ ] It should say "precision" instead
-[ ] Metrics belong in the code, not the doc
+[ ] Metrics belong in code, not docs
 ---
-A real metric names a target relative to a baseline, and separates errors with different costs.
+A real metric names a target against a baseline and separates errors with different costs.
 :::
 
 ::: deeper
-- [Rules of Machine Learning (Google)](https://developers.google.com/machine-learning/guides/rules-of-ml): rule #1 is "don't be afraid to launch a product without machine learning".
-- [Building effective agents (Anthropic)](https://www.anthropic.com/engineering/building-effective-agents): the case for starting with the simplest system that works.
+- [Rules of Machine Learning (Google)](https://developers.google.com/machine-learning/guides/rules-of-ml)
+- [Building effective agents (Anthropic)](https://www.anthropic.com/engineering/building-effective-agents)
 :::

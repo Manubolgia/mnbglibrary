@@ -7,7 +7,8 @@
 //   - Why Not That (web/learn/): the curriculum is consistent, every written
 //     lesson parses, and its own service worker's shell is complete.
 //
-//   node tools/check.mjs
+//   node tools/check.mjs            everything
+//   node tools/check.mjs --learn    skip the tapes, for lesson writing
 
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -40,7 +41,9 @@ for (const g of games || []) {
 // main-grid cells counted from the tape's corner (30 x 10).
 const BOX = { x: 0, y: 0, w: 60, h: 20 };
 const BIG = { w: 30, h: 10 };
-for (const file of readdirSync(WEB + 'js/tapes')) {
+// --learn skips the tapes (slow) when only lessons changed.
+const tapes = process.argv.includes('--learn') ? [] : readdirSync(WEB + 'js/tapes');
+for (const file of tapes) {
   if (!file.endsWith('.js')) continue;
   const name = file.replace(/\.js$/, '');
   try {
@@ -88,6 +91,80 @@ function checkShell(dir, name) {
 }
 checkShell(WEB, 'sw.js');
 
+// ---- Why Not That: every screen fits a phone --------------------------------
+//
+// The app never scrolls, so each lesson field has a word budget. The numbers
+// come from what fits a 375 x 667 screen at the default text size;
+// tools/fit-screens.mjs checks the real rendering in a browser.
+
+const words = (s) => (s || '').replace(/```[\s\S]*?```/g, ' ').replace(/^\s*\|.*$/gm, ' ').replace(/[*_`>|#-]/g, ' ').split(/\s+/).filter(Boolean).length;
+const BUDGET = {
+  title: 8,
+  summary: 20,
+  goal: 12,
+  goals: 3,
+  steps: 16,
+  body: 70, // brief and read, not counting code or tables
+  codeLines: 10,
+  tableRows: 6,
+  twist: 22,
+  prompt: { cold: 30, choice: 35, card: 35, reasons: 30, order: 25, flaw: 20, estimate: 55 },
+  items: { cold: 4, choice: 4, card: 4, reasons: 6, order: 6, flaw: 12 },
+  item: { cold: 14, choice: 18, card: 16, reasons: 13, order: 10, flaw: 14 },
+  why: 28,
+  panel: 52, // the most the feedback panel ever shows at once
+  after: { cold: 35, reasons: 35, order: 35, estimate: 45, choice: 30, card: 30, flaw: 20 },
+  decision: { choose: 10, over: 10, when: 20, because: 22 },
+};
+
+function budgets(lesson, file) {
+  const over = (what, n, max) => n > max && fail(`${file}: ${what} is ${n} words; keep it to ${max}`);
+  over('title', words(lesson.title), BUDGET.title);
+  over('summary', words(lesson.summary), BUDGET.summary);
+  if (lesson.goals.length > BUDGET.goals) fail(`${file}: ${lesson.goals.length} goals; keep it to ${BUDGET.goals}`);
+  lesson.goals.forEach((g, i) => over(`goal ${i + 1}`, words(g), BUDGET.goal));
+  if (lesson.steps.length > BUDGET.steps) fail(`${file}: ${lesson.steps.length} steps; keep a session to ${BUDGET.steps}`);
+  const check = (step, where) => {
+    const t = step.type;
+    if (step.twist) over(`${where} twist`, words(step.twist), BUDGET.twist);
+    if (t === 'brief' || t === 'read') {
+      over(`${where} text`, words(step.body), BUDGET.body);
+      for (const code of step.body.match(/```[\s\S]*?```/g) || []) {
+        const n = code.split('\n').length - 2;
+        if (n > BUDGET.codeLines) fail(`${file}: ${where} code is ${n} lines; keep it to ${BUDGET.codeLines}`);
+      }
+      const rows = step.body.split('\n').filter((l) => /^\s*\|/.test(l) && !/^\s*\|[\s:|-]+\|\s*$/.test(l)).length;
+      if (rows > BUDGET.tableRows) fail(`${file}: ${where} table has ${rows} rows; keep it to ${BUDGET.tableRows}`);
+      return;
+    }
+    over(`${where} prompt`, words(step.prompt), BUDGET.prompt[t]);
+    if (BUDGET.after[t]) over(`${where} text after ---`, words(step.after), BUDGET.after[t]);
+    const items = step.items || [];
+    if (BUDGET.items[t] && items.length > BUDGET.items[t]) fail(`${file}: ${where} has ${items.length} options; keep it to ${BUDGET.items[t]}`);
+    items.forEach((it, i) => {
+      if (t === 'flaw' && step.lang) {
+        if (it.text.length > 42) fail(`${file}: ${where} code line ${i + 1} is ${it.text.length} characters; keep it to 42`);
+      } else over(`${where} option ${i + 1}`, words(it.text), BUDGET.item[t]);
+      over(`${where} option ${i + 1} reason`, words(it.why), BUDGET.why);
+    });
+    // What the feedback panel shows at once (see js/player.js).
+    const key = items.find((it) => it.kind === 'key');
+    if (t === 'choice' || t === 'card') {
+      over(`${where} panel when right`, words(key?.why) + words(step.after), BUDGET.panel);
+      for (const it of items) if (it !== key) over(`${where} panel when wrong`, words(it.why) + words(key?.why), BUDGET.panel);
+    }
+    if (t === 'flaw') {
+      const traps = items.filter((it) => it.kind === 'trap');
+      over(`${where} panel`, traps.reduce((n, it) => n + words(it.why) + 2, 0) + (traps.length === 1 ? words(step.after) : 0), BUDGET.panel);
+    }
+  };
+  lesson.steps.forEach((step, i) => check(step, `step ${i + 1} (${step.type})`));
+  lesson.cards.forEach((card, i) => check(card, `card ${i + 1}`));
+  lesson.decisions.forEach((d, i) => {
+    for (const [k, max] of Object.entries(BUDGET.decision)) over(`decision ${i + 1} "${k}"`, words(d[k]), max);
+  });
+}
+
 // ---- Why Not That -----------------------------------------------------------
 
 const LEARN = WEB + 'learn/';
@@ -112,10 +189,12 @@ for (const s of cur.sessions) {
   written++;
   const { lesson, errors } = parseLesson(readFileSync(path, 'utf8'), s.file);
   errors.forEach(fail);
+  budgets(lesson, s.file);
   if (lesson.id !== s.id) fail(`${s.file}: id "${lesson.id}" doesn't match the curriculum's "${s.id}"`);
   if (lesson.track !== s.track) fail(`${s.file}: track "${lesson.track}" doesn't match the curriculum's "${s.track}"`);
 }
 const placed = cur.weeks.flatMap((w) => w.sessions);
+if (written === 0) fail('curriculum: no written lessons');
 for (const id of placed) if (!sessionIds.has(id)) fail(`curriculum: week lists unknown session "${id}"`);
 for (const id of sessionIds) if (placed.filter((p) => p === id).length !== 1) fail(`curriculum: "${id}" must appear in exactly one week`);
 for (const f of readdirSync(LEARN + 'content/sessions')) {
@@ -126,5 +205,5 @@ if (problems.length) {
   console.error(problems.map((p) => `✗ ${p}`).join('\n'));
   process.exit(1);
 }
-console.log(`✓ ${games.length} games, all tapes play, service worker shells complete`);
+console.log(`✓ ${games.length} games, ${tapes.length ? 'all tapes play' : 'tapes skipped'}, service worker shells complete`);
 console.log(`✓ Why Not That: ${cur.sessions.length} sessions mapped, ${written} written, all lessons parse`);

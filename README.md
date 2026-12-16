@@ -199,29 +199,36 @@ web/                  the app, served as is
   learn/              Why Not That, its own installable app (see below)
 tools/
   check.mjs           catalogue, tape, lesson and offline-shell checks
+  fit-screens.mjs     Why Not That: every screen fits a phone (Playwright)
   make-icons.mjs      draws both apps' icons with the deck's own font
 ```
 
 ## Why Not That
 
 A study app on the deck, at `…/mnbglibrary/learn/`. It installs on its own
-too. Each session is 40–60 minutes on one realistic problem: you commit to an
-answer before being taught, pick the reasons that hold up from a long list
-(some are traps), estimate numbers, spot flaws in designs and code, and
-decide again when a constraint changes. Progress saves after every step.
+too. Each session is 12–15 minutes on one realistic problem: a gut call
+before any teaching, then decisions, estimates, flaws to spot in designs and
+code, and a constraint that changes halfway. Progress saves after every step.
 
-- **Today**: the next session, cards due, the week's plan.
-- **Map**: 72 sessions over 14 weeks, by week or by track. Sessions without a
-  lesson file show as "soon".
-- **Review**: each finished session adds choice cards that come back at
-  growing intervals (1, 3, 7, 16, 35, 80 days).
+**Every screen fits the phone; nothing scrolls.** A step is one screen: the
+question, and once answered a short feedback panel. Tapping any option then
+shows why it's right or wrong. Lesson fields have word budgets (checked by
+`tools/check.mjs`), and on a screen too small for a step the app shrinks the
+type slightly rather than scroll.
+
+- **Today**: the next session, the rest of the week, cards due, the streak.
+- **Map**: 72 sessions over 14 weeks, one week per screen. Sessions without a
+  lesson file show as "soon". The capstone, Ask the Docs, is built in stages
+  along the way.
+- **Review**: each finished session adds cards that come back at growing
+  intervals (1, 3, 7, 16, 35, 80 days).
 - **Book**: every "choose this over that, when, because" from finished
-  sessions, searchable and exportable as Markdown.
-- **Project**: the capstone, Ask the Docs, built in stages across the weeks.
-- **Talk it through**: on any graded step, Claude gives feedback and asks a
-  follow-up. Without a key it copies a ready prompt for claude.ai; with an
-  Anthropic API key (Settings, stored only on the device) it replies in the
-  app.
+  sessions, one per screen, exportable as Markdown with the capstone's design
+  doc.
+- **Ask Claude**: on any graded step, Claude says what holds up, names the
+  biggest gap and asks one follow-up. Without a key it copies a ready prompt
+  for claude.ai; with an Anthropic API key (Settings, stored only on the
+  device) it replies in the app, one short turn per screen.
 
 Progress lives in the browser's local storage; Settings exports and imports
 it as a file.
@@ -235,7 +242,7 @@ A lesson is a plain-text file in `web/learn/content/sessions/`, listed by
 id: a-hashing
 title: What do I need to look up fast?
 track: algo
-minutes: 45
+minutes: 12
 summary: One line for the map.
 goal: Shown on the session's front page (repeat for more)
 
@@ -261,7 +268,7 @@ Shown after answering.
 | `brief`, `read` | Markdown | none |
 | `cold` | a gut answer before teaching, revisited at the end | `[ ]` options; text after `---` is shown in the recap |
 | `choice` | pick one | one `[x]`, any `[~]` and `[ ]` |
-| `reasons` | think first, then pick every statement that belongs | `[x]` belongs, `[~]` true but optional, `[!]` trap, `[o]` beside the point |
+| `reasons` | pick every statement that belongs | `[x]` belongs, `[~]` true but optional, `[!]` trap, `[o]` beside the point |
 | `estimate` | a number, scored by ratio | header `answer=… unit="…" tol=…` (within `tol`× is right, `tol²`× close) |
 | `order` | tap items into order | `[1]`, `[2]`, … in the correct order (shown shuffled) |
 | `flaw` | tap the bad lines | `[ ]` fine, `[!]` flawed; `lang=python` shows them as code |
@@ -272,7 +279,17 @@ Shown after answering.
 Items start at the beginning of a line; `  -> ` on the next, indented line
 starts the explanation. Write options in whatever order reads best: choices,
 reasons, orderings and cards are shown shuffled. `node tools/check.mjs`
-parses every lesson and reports mistakes with line numbers.
+parses every lesson and reports mistakes with line numbers (`--learn` skips
+the slow tape check).
+
+Write for a phone screen. One idea per `read`, a question in a sentence or
+two, options of a line or so, a reason in one sentence. The checker enforces
+budgets per field (see `BUDGET` in `tools/check.mjs`): about 70 words for a
+brief or read, 35 for a question, 18 per option, 28 per reason, at most four
+options to a choice and six to a list, ten lines of code of up to 42
+characters. `node tools/fit-screens.mjs` (needs Playwright) then opens every
+step in every answered state at three phone sizes and fails if anything
+would have to scroll; `--shots DIR` saves a screenshot of each.
 
 When the app's code or styles change, bump `VERSION` in `web/learn/sw.js` so
 installed copies pick it up. New or edited lessons don't need it: lessons and

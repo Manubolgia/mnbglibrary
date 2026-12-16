@@ -1,17 +1,19 @@
-// The session player: one step at a time, saved after every answer, so a long
-// session can be left and picked up again at the same place.
+// The session player. One step is one screen, and nothing scrolls: the
+// question on top, a short feedback panel once answered, one button below.
+// After an answer, tapping any option shows why it is right or wrong.
+// Progress is saved after every answer.
 
-import { h, mdEl, shuffled, pill, toast, track } from './ui.js';
+import { h, mdEl, shuffled, pill, toast, track, autofit } from './ui.js';
 import { inline, md } from './md.js';
 import * as store from './store.js';
 import { openTutor } from './tutorsheet.js';
 
 const LABEL = {
-  brief: 'The brief',
-  read: 'Read',
-  cold: 'Cold take',
+  brief: 'The problem',
+  read: 'Key idea',
+  cold: 'Gut call',
   choice: 'Decide',
-  reasons: 'Pick the reasons',
+  reasons: 'Pick all that hold',
   estimate: 'Estimate',
   order: 'Put in order',
   flaw: 'Spot the flaw',
@@ -19,10 +21,13 @@ const LABEL = {
 
 // ---- scoring --------------------------------------------------------------
 
+const ratio = (a, b) => (a > 0 && b > 0 ? Math.max(a / b, b / a) : Infinity);
+
 export function score(step, ans) {
   if (!ans || !ans.checked) return null;
   switch (step.type) {
-    case 'choice': {
+    case 'choice':
+    case 'card': {
       const kind = step.items[ans.pick]?.kind;
       return kind === 'key' ? 1 : kind === 'fine' ? 0.5 : 0;
     }
@@ -44,7 +49,7 @@ export function score(step, ans) {
     }
     case 'order': {
       // Share of pairs in the right relative order.
-      const seq = ans.seq;
+      const seq = ans.seq || [];
       let good = 0;
       let all = 0;
       for (let a = 0; a < seq.length; a++)
@@ -57,7 +62,7 @@ export function score(step, ans) {
     case 'flaw': {
       const flaws = step.items.filter((it) => it.kind === 'trap').length;
       let s = 0;
-      for (const i of ans.picks) s += step.items[i].kind === 'trap' ? 1 : -0.5;
+      for (const i of ans.picks || []) s += step.items[i].kind === 'trap' ? 1 : -0.5;
       return Math.max(0, Math.min(1, s / flaws));
     }
     default:
@@ -65,19 +70,11 @@ export function score(step, ans) {
   }
 }
 
-// The verdict goes above what was answered, and the page scrolls to it.
-function showVerdict(anchor, el) {
-  anchor.before(el);
-  requestAnimationFrame(() => el.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-}
-
-const ratio = (a, b) => (a > 0 && b > 0 ? Math.max(a / b, b / a) : Infinity);
-
 function verdict(s) {
   if (s === null) return null;
-  if (s >= 0.85) return { cls: 'good', text: 'Strong' };
-  if (s >= 0.5) return { cls: 'mid', text: 'Partly there' };
-  return { cls: 'bad', text: 'Worth another look' };
+  if (s >= 0.85) return { cls: 'good', text: 'Right' };
+  if (s >= 0.5) return { cls: 'mid', text: 'Partly' };
+  return { cls: 'bad', text: 'Not quite' };
 }
 
 // What the learner did, in words, for Claude.
@@ -86,16 +83,10 @@ export function describe(step, ans) {
   const it = (i) => step.items[i]?.text;
   switch (step.type) {
     case 'cold':
-      return [ans.pick != null ? `I picked: ${it(ans.pick)}` : '', ans.text ? `My reasoning: ${ans.text}` : ''].filter(Boolean).join('\n');
     case 'choice':
       return ans.pick != null ? `I chose: ${it(ans.pick)}` : '';
     case 'reasons':
-      return [
-        ans.text ? `My own take before seeing the options: ${ans.text}` : '',
-        ans.picks?.length ? `Reasons I picked:\n${ans.picks.map((i) => `- ${it(i)}`).join('\n')}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n\n');
+      return ans.picks?.length ? `Statements I picked:\n${ans.picks.map((i) => `- ${it(i)}`).join('\n')}` : '';
     case 'estimate':
       return ans.value ? `My estimate: ${ans.value} ${step.unit || ''}` : '';
     case 'order':
@@ -107,511 +98,526 @@ export function describe(step, ans) {
   }
 }
 
+// A lesson's shape. Saved answers are by step number, so when a lesson is
+// rewritten its half-finished sessions start over instead of misreading.
+const signature = (lesson) => lesson.steps.map((s) => `${s.type[0]}${s.items?.length || 0}`).join('');
+
+// ---- the frame: top bar, stage, feedback panel, footer --------------------
+
+function frame(root, { progress, color, onExit, onBack }) {
+  const stage = h('div', { class: 'stage' });
+  const panel = h('section', { class: 'panel', hidden: true, 'aria-live': 'polite' });
+  const foot = h('footer', { class: 'playfoot' });
+  const bar = h(
+    'header',
+    { class: 'playbar' },
+    h('button', { class: 'icon', 'aria-label': 'Close and save', onclick: onExit }, '✕'),
+    h('div', { class: 'progress', style: `--c:${color}` }, h('i', { style: `width:${progress * 100}%` })),
+    onBack
+      ? h('button', { class: 'icon', 'aria-label': 'Previous step', onclick: onBack }, '‹')
+      : h('span', { class: 'icon' }),
+  );
+  stage.append(panel);
+  root.className = 'framed';
+  root.replaceChildren(bar, stage, foot);
+  autofit(stage);
+  return { stage, panel, foot };
+}
+
+// The context a step renderer works with.
+function context({ stage, panel, foot }, { step, ans, seed, save, next, color, tutor, onChecked }) {
+  let tail = null;
+  const ctx = {
+    step,
+    ans,
+    seed,
+    save,
+    next,
+    put(el) {
+      stage.insertBefore(el, panel);
+    },
+    footer(label, enabled, onclick) {
+      foot.replaceChildren(h('button', { class: 'primary wide', disabled: !enabled, onclick, style: `--c:${color}` }, label));
+    },
+    // The panel: a verdict line, then a short explanation.
+    feedback(v, html, hint) {
+      if (v && v.text.length > 14) hint = null; // keep the header to one line
+      panel.hidden = false;
+      panel.className = `panel ${v ? v.cls : 'plain'}`;
+      tail = h('div', { class: 'pbody prose', html });
+      panel.replaceChildren(
+        h(
+          'div',
+          { class: 'phead' },
+          v ? h('b', {}, v.text) : null,
+          hint ? h('small', {}, hint) : null,
+          tutor ? h('button', { class: 'ask', onclick: tutor }, '✦ Ask Claude') : null,
+        ),
+        tail,
+      );
+    },
+    explain(html) {
+      if (tail) tail.innerHTML = html;
+    },
+    checked() {
+      onChecked?.(score(step, ans));
+    },
+  };
+  return ctx;
+}
+
+const para = (...parts) => parts.filter(Boolean).map((p) => `<p>${p}</p>`).join('');
+const why = (it) => (it.why ? inline(it.why) : '');
+
 // ---- the player -----------------------------------------------------------
 
 export function play(root, lesson, { onExit, onNext, nextMeta }) {
   const rec = store.session(lesson.id);
-  if (!rec.startedAt) {
-    rec.startedAt = Date.now();
-    store.save();
+  const sig = signature(lesson);
+  if (rec.sig !== sig) {
+    if (rec.sig && !rec.doneAt) {
+      rec.step = 0;
+      rec.answers = {};
+    }
+    if (rec.sig && rec.doneAt) rec.answers = {};
+    rec.sig = sig;
   }
+  if (!rec.startedAt) rec.startedAt = Date.now();
+  store.save();
   let idx = Math.min(rec.step, lesson.steps.length);
   const color = track(lesson.track).color;
+  const total = lesson.steps.length;
 
   function go(i) {
-    idx = Math.max(0, Math.min(lesson.steps.length, i));
+    idx = Math.max(0, Math.min(total, i));
     rec.step = Math.max(rec.step, idx);
     store.save();
     draw();
-    root.scrollTo?.(0, 0);
-    window.scrollTo(0, 0);
   }
 
   function draw() {
-    root.replaceChildren();
-    const total = lesson.steps.length;
-    const bar = h(
-      'header',
-      { class: 'playbar' },
-      h('button', { class: 'icon', 'aria-label': 'Close and save', onclick: onExit }, '✕'),
-      h('div', { class: 'progress', style: `--c:${color}` }, h('i', { style: `width:${(idx / total) * 100}%` })),
-      h(
-        'button',
-        { class: 'icon', 'aria-label': 'Previous step', disabled: idx === 0, onclick: () => go(idx - 1) },
-        '‹',
-      ),
-    );
-    root.append(bar);
+    const parts = frame(root, { progress: idx / total, color, onExit, onBack: idx > 0 ? () => go(idx - 1) : null });
     if (idx >= total) {
-      root.append(recap(lesson, { onExit, onNext, nextMeta }));
+      recap(parts, lesson, { onExit, onNext, nextMeta, color });
       return;
     }
     const step = lesson.steps[idx];
     const ans = (rec.answers[idx] ||= {});
-    const foot = h('footer', { class: 'playfoot' });
-    const body = h('main', { class: `step step-${step.type}` });
-    const ctx = {
-      lesson,
+    const ctx = context(parts, {
       step,
-      i: idx,
       ans,
+      seed: `${lesson.id}:${idx}`,
       save: () => store.save(),
       next: () => go(idx + 1),
-      footer(label, enabled, onclick, extra) {
-        foot.replaceChildren(
-          extra || h('span'),
-          h('button', { class: 'primary', disabled: !enabled, onclick, style: `--c:${color}` }, label),
-        );
-      },
-      tutorButton() {
-        return h(
-          'button',
-          { class: 'ghost tutor', onclick: () => openTutor(lesson, step, describe(step, ans)) },
-          '✦ Talk it through',
-        );
-      },
-    };
-    body.append(
+      color,
+      tutor: () => openTutor(lesson, step, describe(step, ans)),
+    });
+    ctx.put(
       h(
         'div',
         { class: 'kicker' },
-        h('span', {}, `${idx + 1} / ${total}`),
         h('span', {}, step.title || LABEL[step.type]),
+        h('span', {}, step.type === 'cold' ? 'not graded' : `${idx + 1}/${total}`),
       ),
     );
-    if (step.twist) body.append(h('div', { class: 'twist' }, h('b', {}, 'Twist  '), h('span', { html: inline(step.twist) })));
-    body.append(RENDER[step.type](ctx));
-    root.append(body, foot);
+    if (step.twist) ctx.put(h('div', { class: 'twist' }, h('b', {}, 'New constraint'), h('span', { html: inline(step.twist) })));
+    RENDER[step.type](ctx, lesson);
   }
 
   draw();
 }
 
+// ---- review cards, run like a short session --------------------------------
+
+export function runCards(root, cards, { practice, onExit }) {
+  let n = 0;
+  let right = 0;
+  const draw = () => {
+    const parts = frame(root, { progress: n / cards.length, color: 'var(--accent)', onExit });
+    if (n >= cards.length) {
+      store.studied();
+      parts.stage.classList.add('center-stage');
+      parts.stage.prepend(
+        h(
+          'div',
+          { class: 'done' },
+          h('div', { class: 'bigscore' }, h('b', {}, `${right}/${cards.length}`)),
+          h('p', {}, practice ? 'Practice only: the schedule is unchanged.' : 'Missed cards return later today. The rest come back at longer intervals.'),
+        ),
+      );
+      parts.foot.append(h('button', { class: 'primary wide', onclick: onExit }, 'Done'));
+      return;
+    }
+    const { id, card, lesson } = cards[n];
+    const ans = {};
+    const ctx = context(parts, {
+      step: card,
+      ans,
+      seed: id + (store.get().cards[id]?.right || 0),
+      save: () => {},
+      next: () => {
+        n++;
+        draw();
+      },
+      color: 'var(--accent)',
+      onChecked: (s) => {
+        if (s === 1) right++;
+        if (!practice) store.grade(id, s === 1);
+      },
+    });
+    ctx.put(h('div', { class: 'kicker' }, h('span', {}, pill(lesson.track), ' ', lesson.title), h('span', {}, `${n + 1}/${cards.length}`)));
+    RENDER.choice(ctx, lesson, n + 1 < cards.length ? 'Next card' : 'Finish');
+  };
+  draw();
+}
+
 // ---- step renderers -------------------------------------------------------
 
+// Option buttons that can be picked before checking and inspected after.
+function optionList(ctx, { multi, onPick, onInspect }) {
+  const { step, ans } = ctx;
+  const list = h('div', { class: `options${multi ? ' multi' : ''}` });
+  const buttons = [];
+  for (const [it, k] of shuffled(step.items, ctx.seed)) {
+    const b = h(
+      'button',
+      {
+        class: 'option',
+        'data-i': k,
+        onclick: () => (ans.checked ? onInspect(k) : onPick(k)),
+      },
+      multi ? h('i', { class: 'box' }) : null,
+      h('span', { class: 'ot', html: inline(it.text) }),
+    );
+    buttons.push(b);
+    list.append(b);
+  }
+  return {
+    list,
+    buttons,
+    each(fn) {
+      buttons.forEach((b) => fn(b, Number(b.dataset.i), step.items[Number(b.dataset.i)]));
+    },
+    inspect(k) {
+      buttons.forEach((b) => b.classList.toggle('inspect', Number(b.dataset.i) === k));
+    },
+  };
+}
+
 const RENDER = {
-  brief(ctx) {
+  brief(ctx, lesson) {
     ctx.ans.seen = true;
+    ctx.put(h('h1', { class: 'title' }, lesson.title));
+    ctx.put(mdEl(ctx.step.body));
     ctx.footer('Start', true, ctx.next);
-    return h('div', {}, h('h1', { class: 'title' }, ctx.lesson.title), mdEl(ctx.step.body));
   },
 
   read(ctx) {
     ctx.ans.seen = true;
+    ctx.put(mdEl(ctx.step.body));
     ctx.footer('Continue', true, ctx.next);
-    return mdEl(ctx.step.body);
   },
 
   cold(ctx) {
     const { step, ans } = ctx;
-    const wrap = h('div');
-    wrap.append(mdEl(step.prompt));
-    const update = () => ctx.footer('Commit', ans.pick != null || (ans.text || '').trim().length > 3, commit);
+    ctx.put(mdEl(step.prompt, 'prose prompt'));
+    const opts = optionList(ctx, {
+      onPick(k) {
+        ans.pick = k;
+        ctx.save();
+        opts.each((b, i) => b.classList.toggle('picked', i === k));
+        ctx.footer('Commit', true, commit);
+      },
+      onInspect() {},
+    });
+    opts.each((b, i) => b.classList.toggle('picked', i === ans.pick));
+    ctx.put(opts.list);
+    ctx.put(h('p', { class: 'hint low' }, 'Your first instinct. It comes back at the end.'));
     const commit = () => {
       ans.checked = true;
       ctx.save();
       ctx.next();
     };
-    if (step.items.length) {
-      const list = h('div', { class: 'options' });
-      step.items.forEach((it, i) => {
-        const b = h(
-          'button',
-          {
-            class: `option${ans.pick === i ? ' picked' : ''}`,
-            onclick: () => {
-              ans.pick = i;
-              ctx.save();
-              list.querySelectorAll('.option').forEach((o) => o.classList.remove('picked'));
-              b.classList.add('picked');
-              update();
-            },
-          },
-          h('span', { html: inline(it.text) }),
-        );
-        list.append(b);
-      });
-      wrap.append(list);
-    }
-    const ta = h('textarea', {
-      placeholder: 'Your gut reasoning, in a line or two (optional)',
-      rows: 3,
-      oninput: (e) => {
-        ans.text = e.target.value;
-        ctx.save();
-        update();
-      },
-    });
-    ta.value = ans.text || '';
-    wrap.append(h('label', { class: 'note' }, ta));
-    wrap.append(h('p', { class: 'hint' }, 'No right or wrong yet. You will see this again at the end.'));
-    update();
-    return wrap;
+    ctx.footer('Commit', ans.pick != null, commit);
   },
 
-  choice(ctx) {
-    const { step, ans, lesson, i } = ctx;
-    const wrap = h('div');
-    wrap.append(mdEl(step.prompt));
-    const list = h('div', { class: 'options' });
-    const order = shuffled(step.items, `${lesson.id}:${i}`);
-    const reveal = () => {
-      list.querySelectorAll('.option').forEach((b) => {
-        const k = Number(b.dataset.i);
+  choice(ctx, lesson, nextLabel = 'Continue') {
+    const { step, ans } = ctx;
+    ctx.put(mdEl(step.prompt, 'prose prompt'));
+    const key = step.items.find((it) => it.kind === 'key');
+    const TAG = { key: 'Best', fine: 'Defensible', wrong: 'No' };
+    const opts = optionList(ctx, {
+      onPick(k) {
+        ans.pick = k;
+        ctx.save();
+        opts.each((b, i) => b.classList.toggle('picked', i === k));
+        ctx.footer('Check', true, check);
+      },
+      onInspect(k) {
+        opts.inspect(k);
         const it = step.items[k];
-        b.disabled = true;
+        ctx.explain(para(`<b>${TAG[it.kind]}.</b> ${why(it)}`));
+      },
+    });
+    ctx.put(opts.list);
+    const reveal = () => {
+      opts.each((b, i, it) => {
         b.classList.add(it.kind === 'key' ? 'right' : it.kind === 'fine' ? 'fine' : 'wrong');
-        if (k === ans.pick) b.classList.add('picked');
-        if (it.why && (k === ans.pick || it.kind === 'key' || it.kind === 'fine'))
-          b.append(h('div', { class: 'why', html: inline(it.why) }));
+        b.classList.toggle('picked', i === ans.pick);
       });
-      // Reasons for the options not picked, folded away.
-      const rest = step.items.map((it, k) => [it, k]).filter(([it, k]) => k !== ans.pick && it.kind === 'wrong' && it.why);
-      if (rest.length)
-        wrap.append(
-          h(
-            'details',
-            { class: 'others' },
-            h('summary', {}, 'Why not the others'),
-            ...rest.map(([it]) => h('p', {}, h('b', { html: inline(it.text) }), ' ', h('span', { html: inline(it.why) }))),
-          ),
-        );
-      const v = verdict(score(step, ans));
-      showVerdict(list, h('div', { class: `verdict ${v.cls}` }, v.text));
-      if (step.after) wrap.append(mdEl(step.after, 'prose after'));
-      ctx.footer('Continue', true, ctx.next, ctx.tutorButton());
+      const picked = step.items[ans.pick];
+      const html =
+        picked === key
+          ? para(why(key), step.after && md(step.after).replace(/^<p>|<\/p>$/g, ''))
+          : para(why(picked), key.why ? `<b>Best:</b> ${why(key)}` : '');
+      ctx.feedback(verdict(score(step, ans)), html, 'tap an option for its reason');
+      ctx.footer(nextLabel, true, ctx.next);
     };
-    for (const [it, k] of order) {
-      list.append(
-        h(
-          'button',
-          {
-            class: `option${ans.pick === k ? ' picked' : ''}`,
-            'data-i': k,
-            onclick: (e) => {
-              if (ans.checked) return;
-              ans.pick = k;
-              ctx.save();
-              list.querySelectorAll('.option').forEach((o) => o.classList.remove('picked'));
-              e.currentTarget.classList.add('picked');
-              ctx.footer('Check', true, check);
-            },
-          },
-          h('span', { html: inline(it.text) }),
-        ),
-      );
-    }
     const check = () => {
       ans.checked = true;
       ctx.save();
+      ctx.checked();
       reveal();
     };
-    wrap.append(list);
+    opts.each((b, i) => b.classList.toggle('picked', i === ans.pick));
     if (ans.checked) reveal();
     else ctx.footer('Check', ans.pick != null, check);
-    return wrap;
   },
 
   reasons(ctx) {
-    const { step, ans, lesson, i } = ctx;
-    const wrap = h('div');
-    wrap.append(mdEl(step.prompt));
-    const think = () => {
-      const ta = h('textarea', {
-        rows: 5,
-        placeholder: 'Think first: jot your own answer in a few words. Recall beats recognition. (optional)',
-        oninput: (e) => {
-          ans.text = e.target.value;
-          ctx.save();
-        },
-      });
-      ta.value = ans.text || '';
-      wrap.append(h('label', { class: 'note' }, ta));
-      ctx.footer('Show the reasons', true, () => {
-        ans.phase = 'pick';
-        ans.picks ||= [];
-        ctx.save();
-        wrap.querySelector('.note')?.remove();
-        pick();
-      });
-    };
-    const pick = () => {
-      if (ans.text) wrap.append(h('div', { class: 'mine' }, h('b', {}, 'Your take: '), ans.text));
-      wrap.append(
-        h(
-          'p',
-          { class: 'hint' },
-          'Pick every statement that belongs in a strong answer. Some are traps: plausible, but wrong here. Some are true but beside the point.',
-        ),
-      );
-      const list = h('div', { class: 'options multi' });
-      const picks = new Set(ans.picks || []);
-      for (const [it, k] of shuffled(step.items, `${lesson.id}:${i}`)) {
-        list.append(
-          h(
-            'button',
-            {
-              class: `option check${picks.has(k) ? ' picked' : ''}`,
-              'data-i': k,
-              onclick: (e) => {
-                if (ans.checked) return;
-                if (picks.has(k)) picks.delete(k);
-                else picks.add(k);
-                ans.picks = [...picks];
-                ctx.save();
-                e.currentTarget.classList.toggle('picked');
-                ctx.footer(`Check (${picks.size})`, picks.size > 0, check);
-              },
-            },
-            h('i', { class: 'box' }),
-            h('span', { html: inline(it.text) }),
-          ),
-        );
-      }
-      wrap.append(list);
-      const check = () => {
-        ans.checked = true;
-        ctx.save();
-        reveal(list);
-      };
-      if (ans.checked) reveal(list);
-      else ctx.footer(`Check (${picks.size})`, picks.size > 0, check);
-    };
+    const { step, ans } = ctx;
+    ctx.put(mdEl(step.prompt, 'prose prompt'));
+    const picks = new Set(ans.picks || []);
     const TAG = { key: 'Belongs', fine: 'True, optional', trap: 'Trap', wrong: 'Wrong', off: 'Beside the point' };
-    const reveal = (list) => {
-      const picks = new Set(ans.picks);
-      let missed = 0;
-      list.querySelectorAll('.option').forEach((b) => {
-        const k = Number(b.dataset.i);
+    const opts = optionList(ctx, {
+      multi: true,
+      onPick(k) {
+        if (picks.has(k)) picks.delete(k);
+        else picks.add(k);
+        ans.picks = [...picks];
+        ctx.save();
+        opts.each((b, i) => b.classList.toggle('picked', picks.has(i)));
+        ctx.footer(picks.size ? `Check ${picks.size}` : 'Pick at least one', picks.size > 0, check);
+      },
+      onInspect(k) {
+        opts.inspect(k);
         const it = step.items[k];
-        const picked = picks.has(k);
-        b.disabled = true;
-        const good = it.kind === 'key' ? picked : it.kind === 'fine' ? true : !picked;
+        ctx.explain(para(`<b>${TAG[it.kind]}.</b> ${why(it)}`));
+      },
+    });
+    opts.each((b, i) => b.classList.toggle('picked', picks.has(i)));
+    ctx.put(opts.list);
+    const reveal = () => {
+      let missed = 0;
+      let traps = 0;
+      opts.each((b, i, it) => {
+        const picked = picks.has(i);
         if (it.kind === 'key' && !picked) missed++;
+        if ((it.kind === 'trap' || it.kind === 'wrong') && picked) traps++;
+        const good = it.kind === 'key' ? picked : it.kind === 'fine' ? true : !picked;
         b.classList.add(good ? 'right' : 'wrong', `k-${it.kind}`);
-        b.append(
-          h(
-            'div',
-            { class: 'why' },
-            h('b', {}, (it.kind === 'key' && !picked ? 'Missed · ' : '') + TAG[it.kind] + (it.why ? ' — ' : '')),
-            h('span', { html: inline(it.why || '') }),
-          ),
-        );
+        b.append(h('em', { class: 'tag' }, { key: '✓', fine: 'optional', off: 'off-topic', trap: 'trap', wrong: 'wrong' }[it.kind]));
       });
       const s = score(step, ans);
       const v = verdict(s);
-      showVerdict(
-        list,
-        h(
-          'div',
-          { class: `verdict ${v.cls}` },
-          `${v.text} · ${Math.round(s * 100)}%`,
-          missed ? h('small', {}, ` · ${missed} key point${missed > 1 ? 's' : ''} missed`) : null,
-        ),
+      const counts = [missed ? `${missed} missed` : '', traps ? `${traps} trap${traps > 1 ? 's' : ''} picked` : ''].filter(Boolean).join(' · ');
+      ctx.feedback(
+        { ...v, text: `${v.text}${counts ? ` · ${counts}` : ''}` },
+        step.after ? md(step.after) : para('Tap any statement for its reason.'),
+        'tap one for its reason',
       );
-      if (step.after) wrap.append(h('h3', { class: 'ref' }, 'A strong answer'), mdEl(step.after, 'prose after'));
-      ctx.footer('Continue', true, ctx.next, ctx.tutorButton());
+      ctx.footer('Continue', true, ctx.next);
     };
-    if (ans.phase === 'pick' || ans.checked) pick();
-    else think();
-    return wrap;
+    const check = () => {
+      ans.checked = true;
+      ctx.save();
+      ctx.checked();
+      reveal();
+    };
+    if (ans.checked) reveal();
+    else ctx.footer(picks.size ? `Check ${picks.size}` : 'Pick at least one', picks.size > 0, check);
   },
 
   estimate(ctx) {
     const { step, ans } = ctx;
-    const wrap = h('div');
-    wrap.append(mdEl(step.prompt));
+    ctx.put(mdEl(step.prompt, 'prose prompt'));
     const input = h('input', {
       type: 'number',
       inputmode: 'decimal',
       step: 'any',
       min: '0',
-      placeholder: 'your estimate',
+      placeholder: '?',
+      'aria-label': `Your estimate${step.unit ? `, in ${step.unit}` : ''}`,
       oninput: (e) => {
         ans.value = Number(e.target.value);
         ctx.save();
         ctx.footer('Check', ans.value > 0, check);
       },
+      onkeydown: (e) => {
+        if (e.key === 'Enter' && ans.value > 0 && !ans.checked) check();
+      },
     });
     if (ans.value) input.value = ans.value;
-    wrap.append(h('div', { class: 'estimate' }, input, step.unit ? h('span', { class: 'unit' }, step.unit) : null));
-    wrap.append(h('p', { class: 'hint' }, 'Round numbers are fine. Being within the right factor is the skill.'));
-    const fmt = (n) => (n >= 100 ? Math.round(n).toLocaleString('en') : Number(n.toPrecision(3)).toLocaleString('en'));
+    const scale = h('div', { class: 'scale', hidden: true });
+    ctx.put(h('div', { class: 'estimate' }, input, step.unit ? h('span', { class: 'unit' }, step.unit) : null));
+    ctx.put(scale);
+    const fmt = (n) => (n >= 1000 ? Math.round(n).toLocaleString('en') : Number(n.toPrecision(3)).toLocaleString('en'));
     const reveal = () => {
       input.disabled = true;
+      input.blur();
       const r = ratio(ans.value, step.answer);
-      const v = verdict(score(step, ans));
-      const off = r === 1 ? 'exactly' : `${r < 10 ? r.toFixed(1) : Math.round(r)}× ${ans.value > step.answer ? 'high' : 'low'}`;
-      wrap.append(
-        h(
-          'div',
-          { class: `verdict ${v.cls}` },
-          `${v.text} · reference ≈ ${fmt(step.answer)} ${step.unit || ''} · you were ${off}`,
-        ),
+      const off = r < 1.05 ? 'spot on' : `${r < 10 ? r.toFixed(1) : Math.round(r)}× ${ans.value > step.answer ? 'high' : 'low'}`;
+      // A log scale from a tenth to ten times the reference, with the
+      // "right" band (within tol) and "close" band (within tol²) shaded.
+      const at = (x) => Math.max(0, Math.min(100, 50 + (Math.log10(x / step.answer) / 1) * 50));
+      const band = (t) => `left:${at(step.answer / t)}%;right:${100 - at(step.answer * t)}%`;
+      scale.hidden = false;
+      scale.replaceChildren(
+        h('i', { class: 'close', style: band(step.tol * step.tol) }),
+        h('i', { class: 'near', style: band(step.tol) }),
+        h('b', { class: 'ref', style: `left:50%` }),
+        h('b', { class: 'you', style: `left:${at(ans.value)}%` }),
+        h('span', { style: 'left:0' }, '÷10'),
+        h('span', { style: 'left:50%' }, fmt(step.answer)),
+        h('span', { style: 'left:100%' }, '×10'),
       );
-      if (step.after) wrap.append(mdEl(step.after, 'prose after'));
-      ctx.footer('Continue', true, ctx.next, ctx.tutorButton());
+      const v = verdict(score(step, ans));
+      ctx.feedback({ ...v, text: `${v.text} · ${off}` }, md(step.after || ''));
+      ctx.footer('Continue', true, ctx.next);
     };
     const check = () => {
       ans.checked = true;
       ctx.save();
+      ctx.checked();
       reveal();
     };
     if (ans.checked) reveal();
-    else ctx.footer('Check', ans.value > 0, check);
-    return wrap;
+    else {
+      ctx.footer('Check', ans.value > 0, check);
+    }
   },
 
+  // Tap the items in order; each gets its number. Tap again to take it back.
   order(ctx) {
-    const { step, ans, lesson, i } = ctx;
-    const wrap = h('div');
-    wrap.append(mdEl(step.prompt));
+    const { step, ans } = ctx;
+    ctx.put(mdEl(step.prompt, 'prose prompt'));
     ans.seq ||= [];
-    const placed = h('ol', { class: 'placed' });
-    const pool = h('div', { class: 'options' });
-    const pos = (k) => step.items[k].pos;
-    const draw = () => {
-      placed.replaceChildren(
-        ...ans.seq.map((k, n) =>
-          h(
-            'li',
-            {},
-            h(
-              'button',
-              {
-                class: 'option slot',
-                disabled: ans.checked,
-                onclick: () => {
-                  ans.seq.splice(n, 1);
-                  ctx.save();
-                  draw();
-                },
-              },
-              h('span', { class: 'n' }, n + 1),
-              h('span', { html: inline(step.items[k].text) }),
-            ),
-          ),
-        ),
-      );
-      if (!ans.seq.length) placed.append(h('li', { class: 'empty' }, 'Tap the items below in order.'));
-      pool.replaceChildren();
-      for (const [it, k] of shuffled(step.items, `${lesson.id}:${i}`)) {
-        if (ans.seq.includes(k)) continue;
-        pool.append(
-          h(
-            'button',
-            {
-              class: 'option',
-              onclick: () => {
-                ans.seq.push(k);
-                ctx.save();
-                draw();
-              },
-            },
-            h('span', { html: inline(it.text) }),
-          ),
-        );
-      }
-      if (!ans.checked) ctx.footer('Check', ans.seq.length === step.items.length, check);
+    const opts = optionList(ctx, {
+      onPick(k) {
+        const at = ans.seq.indexOf(k);
+        if (at >= 0) ans.seq.splice(at, 1);
+        else ans.seq.push(k);
+        ctx.save();
+        mark();
+        const done = ans.seq.length === step.items.length;
+        ctx.footer(done ? 'Check' : `${step.items.length - ans.seq.length} to place`, done, check);
+      },
+      onInspect(k) {
+        opts.inspect(k);
+        const it = step.items[k];
+        ctx.explain(para(`<b>${it.pos}.</b> ${why(it) || inline(it.text)}`));
+      },
+    });
+    opts.list.classList.add('ordered');
+    const mark = () =>
+      opts.each((b, i) => {
+        const n = ans.seq.indexOf(i);
+        b.classList.toggle('picked', n >= 0);
+        let badge = b.querySelector('.n');
+        if (!badge) {
+          badge = h('i', { class: 'n' });
+          b.prepend(badge);
+        }
+        badge.textContent = n >= 0 ? n + 1 : '';
+      });
+    mark();
+    ctx.put(opts.list);
+    const reveal = () => {
+      mark();
+      opts.each((b, i, it) => {
+        const n = ans.seq.indexOf(i) + 1;
+        b.classList.add(n === it.pos ? 'right' : 'wrong');
+        if (n !== it.pos) b.append(h('em', { class: 'tag' }, `→ ${it.pos}`));
+      });
+      ctx.feedback(verdict(score(step, ans)), step.after ? md(step.after) : para('Tap an item for why it goes there.'), 'tap an item for why');
+      ctx.footer('Continue', true, ctx.next);
     };
     const check = () => {
       ans.checked = true;
       ctx.save();
+      ctx.checked();
       reveal();
     };
-    const reveal = () => {
-      draw();
-      placed.querySelectorAll('.slot').forEach((b, n) => {
-        b.classList.add(pos(ans.seq[n]) === n + 1 ? 'right' : 'wrong');
-      });
-      const v = verdict(score(step, ans));
-      showVerdict(placed, h('div', { class: `verdict ${v.cls}` }, v.text));
-      wrap.append(
-        h('h3', { class: 'ref' }, 'The order, and why'),
-        h(
-          'ol',
-          { class: 'answer-list' },
-          step.items.map((it) =>
-            h('li', {}, h('b', { html: inline(it.text) }), it.why ? h('div', { class: 'why', html: inline(it.why) }) : null),
-          ),
-        ),
-      );
-      if (step.after) wrap.append(mdEl(step.after, 'prose after'));
-      ctx.footer('Continue', true, ctx.next, ctx.tutorButton());
-    };
-    wrap.append(placed, pool);
     if (ans.checked) reveal();
-    else draw();
-    return wrap;
+    else {
+      const done = ans.seq.length === step.items.length;
+      ctx.footer(done ? 'Check' : 'Tap them in order', done, check);
+    }
   },
 
   flaw(ctx) {
     const { step, ans } = ctx;
-    const wrap = h('div');
-    if (step.prompt) wrap.append(mdEl(step.prompt));
+    if (step.prompt) ctx.put(mdEl(step.prompt, 'prose prompt'));
     const picks = new Set(ans.picks || []);
     const n = step.items.filter((it) => it.kind === 'trap').length;
-    wrap.append(h('p', { class: 'hint' }, `Tap the line${n > 1 ? 's' : ''} with the problem. There ${n > 1 ? `are ${n}` : 'is one'}.`));
     const lines = h('div', { class: `lines${step.lang ? ' code' : ''}` });
-    step.items.forEach((it, k) => {
-      lines.append(
-        h(
-          'button',
-          {
-            class: `line${picks.has(k) ? ' picked' : ''}`,
-            'data-i': k,
-            onclick: (e) => {
-              if (ans.checked) return;
-              if (picks.has(k)) picks.delete(k);
-              else picks.add(k);
-              ans.picks = [...picks];
-              ctx.save();
-              e.currentTarget.classList.toggle('picked');
-              ctx.footer('Check', picks.size > 0, check);
-            },
+    const buttons = step.items.map((it, k) => {
+      const b = h(
+        'button',
+        {
+          class: `line${picks.has(k) ? ' picked' : ''}`,
+          'data-i': k,
+          onclick: () => {
+            if (ans.checked) {
+              if (it.kind === 'trap') {
+                buttons.forEach((x) => x.classList.toggle('inspect', x === b));
+                ctx.explain(para(`<b>Line ${k + 1}.</b> ${why(it)}`));
+              }
+              return;
+            }
+            if (picks.has(k)) picks.delete(k);
+            else picks.add(k);
+            ans.picks = [...picks];
+            ctx.save();
+            b.classList.toggle('picked');
+            ctx.footer(picks.size ? 'Check' : `Tap ${n > 1 ? `the ${n} bad lines` : 'the bad line'}`, picks.size > 0, check);
           },
-          step.lang ? h('code', {}, it.text || ' ') : h('span', { html: inline(it.text) }),
-        ),
+        },
+        step.lang ? h('i', { class: 'ln' }, k + 1) : null,
+        step.lang ? h('code', {}, it.text || ' ') : h('span', { html: inline(it.text) }),
       );
+      lines.append(b);
+      return b;
     });
-    wrap.append(lines);
-    const check = () => {
-      ans.checked = true;
-      ctx.save();
-      reveal();
-    };
+    ctx.put(lines);
     const reveal = () => {
-      lines.querySelectorAll('.line').forEach((b) => {
-        const k = Number(b.dataset.i);
+      buttons.forEach((b, k) => {
         const it = step.items[k];
-        b.disabled = true;
         if (it.kind === 'trap') b.classList.add(picks.has(k) ? 'right' : 'missed');
         else if (picks.has(k)) b.classList.add('wrong');
       });
-      const v = verdict(score(step, ans));
-      showVerdict(lines, h('div', { class: `verdict ${v.cls}` }, v.text));
-      const flaws = step.items.filter((it) => it.kind === 'trap');
-      wrap.append(
-        h(
-          'ul',
-          { class: 'answer-list' },
-          flaws.map((it) =>
-            h('li', {}, h('code', {}, it.text.trim()), it.why ? h('div', { class: 'why', html: inline(it.why) }) : null),
-          ),
-        ),
-      );
-      if (step.after) wrap.append(mdEl(step.after, 'prose after'));
-      ctx.footer('Continue', true, ctx.next, ctx.tutorButton());
+      const flaws = step.items.map((it, k) => [it, k]).filter(([it]) => it.kind === 'trap');
+      const html =
+        flaws.length === 1
+          ? para(why(flaws[0][0]), step.after ? inline(step.after) : '')
+          : para(...flaws.map(([it, k]) => `<b>Line ${k + 1}.</b> ${why(it)}`));
+      ctx.feedback(verdict(score(step, ans)), html, flaws.length > 1 ? 'tap a flagged line' : null);
+      ctx.footer('Continue', true, ctx.next);
+    };
+    const check = () => {
+      ans.checked = true;
+      ctx.save();
+      ctx.checked();
+      reveal();
     };
     if (ans.checked) reveal();
-    else ctx.footer('Check', picks.size > 0, check);
-    return wrap;
+    else ctx.footer(picks.size ? 'Check' : `Tap ${n > 1 ? `the ${n} bad lines` : 'the bad line'}`, picks.size > 0, check);
   },
 };
 
 // ---- the end of a session -------------------------------------------------
 
-function recap(lesson, { onExit, onNext, nextMeta }) {
+function recap({ stage, foot }, lesson, { onExit, onNext, nextMeta }) {
   const rec = store.session(lesson.id);
   const scores = lesson.steps.map((s, i) => score(s, rec.answers[i])).filter((s) => s !== null);
   const avg = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
@@ -622,81 +628,55 @@ function recap(lesson, { onExit, onNext, nextMeta }) {
     store.studied();
     toast('Session saved');
   }
-  const wrap = h('main', { class: 'step recap' });
-  wrap.append(h('div', { class: 'kicker' }, h('span', {}, 'Done'), pill(lesson.track)));
-  wrap.append(h('h1', { class: 'title' }, lesson.title));
-  if (avg !== null) wrap.append(h('div', { class: 'bigscore' }, h('b', {}, `${Math.round(avg * 100)}%`), h('span', {}, ' across the graded steps')));
-  wrap.append(
+  const put = (el) => stage.insertBefore(el, stage.lastChild);
+  put(h('div', { class: 'kicker' }, h('span', {}, 'Session done'), pill(lesson.track)));
+  put(h('h1', { class: 'title' }, lesson.title));
+  if (avg !== null) put(h('div', { class: 'bigscore' }, h('b', {}, `${Math.round(avg * 100)}%`), h('span', {}, 'on graded steps')));
+  put(
     h(
       'div',
       { class: 'dots' },
       lesson.steps.map((s, i) => {
-        const sc = score(s, rec.answers[i]);
-        const v = verdict(sc);
+        const v = verdict(score(s, rec.answers[i]));
         return h('i', { class: v ? v.cls : 'none', title: `${i + 1}. ${s.title || LABEL[s.type]}` });
       }),
     ),
   );
-
-  // The cold take, looked at again.
+  // The gut call, looked at again.
   lesson.steps.forEach((s, i) => {
     if (s.type !== 'cold') return;
     const a = rec.answers[i] || {};
-    wrap.append(
+    put(
       h(
         'section',
         { class: 'card revisit' },
-        h('h3', {}, 'Your cold take, revisited'),
-        a.pick != null ? h('p', { class: 'mine' }, h('b', {}, 'You said: '), h('span', { html: inline(s.items[a.pick].text) })) : null,
-        a.text ? h('p', { class: 'mine' }, `“${a.text}”`) : null,
+        h('div', { class: 'lbl' }, 'Your gut call'),
+        a.pick != null ? h('p', { class: 'mine', html: inline(s.items[a.pick].text) }) : null,
         s.after ? mdEl(s.after) : null,
       ),
     );
   });
-
-  if (lesson.decisions.length)
-    wrap.append(
-      h(
-        'section',
-        { class: 'card' },
-        h('h3', {}, `Added to your Decision Book (${lesson.decisions.length})`),
-        lesson.decisions.map((d) => decisionEl(d)),
-      ),
-    );
-  if (lesson.cards.length)
-    wrap.append(
-      h(
-        'p',
-        { class: 'hint center' },
-        `${lesson.cards.length} review cards will come back tomorrow, then at growing intervals.`,
-      ),
-    );
-  if (lesson.deeper) wrap.append(h('section', { class: 'card deeper' }, h('h3', {}, 'Go deeper'), mdEl(lesson.deeper)));
-
-  const foot = h(
-    'footer',
-    { class: 'playfoot' },
-    h('button', { class: 'ghost', onclick: onExit }, 'Back to Today'),
-    nextMeta ? h('button', { class: 'primary', onclick: onNext, title: nextMeta.title }, 'Next session ▸') : h('span'),
+  const gains = [
+    lesson.decisions.length ? `+${lesson.decisions.length} in your Book` : '',
+    lesson.cards.length ? `${lesson.cards.length} review cards from tomorrow` : '',
+  ].filter(Boolean);
+  if (gains.length) put(h('p', { class: 'gains' }, gains.join(' · ')));
+  if (lesson.deeper) put(h('div', { class: 'deeper' }, h('div', { class: 'lbl' }, 'Read more'), mdEl(lesson.deeper)));
+  foot.classList.add('two');
+  foot.append(
+    h('button', { class: 'ghost', onclick: onExit }, 'Done'),
+    nextMeta ? h('button', { class: 'primary', onclick: onNext, title: nextMeta.title }, 'Next ▸') : null,
   );
-  return h('div', {}, wrap, foot);
 }
 
 export function decisionEl(d, extra) {
-  const row = (label, html, cls) => [h('span', { class: 'lbl' }, label), h('span', { class: cls, html: inline(html) })];
   return h(
     'div',
     { class: 'decision' },
-    h(
-      'div',
-      { class: 'dgrid' },
-      row('Choose', d.choose, 'dchoose'),
-      row('Over', d.over, 'dover'),
-      row('When', d.when),
-      row('Because', d.because),
-    ),
+    h('p', { class: 'dline' }, h('span', { class: 'lbl' }, 'Choose'), h('b', { html: inline(d.choose) })),
+    h('p', { class: 'dline over' }, h('span', { class: 'lbl' }, 'over'), h('span', { html: inline(d.over) })),
+    h('p', { class: 'dline' }, h('span', { class: 'lbl' }, 'When'), h('span', { html: inline(d.when) })),
+    h('p', { class: 'dline' }, h('span', { class: 'lbl' }, 'Because'), h('span', { html: inline(d.because) })),
     extra || null,
   );
 }
-
-export { md };

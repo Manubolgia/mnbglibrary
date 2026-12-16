@@ -105,10 +105,10 @@
       "short": "WHY NOT THAT",
       "url": "./learn/",
       "players": "1",
-      "minutes": 45,
+      "minutes": 15,
       "tape": "think",
       "tint": "#ffb347",
-      "description": "Not a game: a study deck. Long guided sessions on algorithms, LLMs, RAG, agents and cloud systems that train the reasoning behind each decision. Commit to an answer, pick the reasons that hold up, and see whether your choice survives when the constraints change."
+      "description": "Not a game: a study deck. Fifteen-minute sessions on LLMs, serving, algorithms and systems that train the reasoning behind each decision. Commit to an answer, estimate the numbers, and see whether your choice survives a changed constraint."
     }
   ]
 }

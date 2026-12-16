@@ -1,9 +1,10 @@
 // Why Not That: the shell, the router and the views around the player.
+// Every view is one screen: a top bar, a stage that never scrolls, and tabs.
 
-import { h, mdEl, pill, loadCurriculum, loadLesson, ready, track, toast, download, shuffled } from './ui.js';
+import { h, mdEl, pill, loadCurriculum, loadLesson, ready, track, toast, download, shuffled, autofit, swipe } from './ui.js';
 import { inline } from './md.js';
 import * as store from './store.js';
-import { play, decisionEl } from './player.js';
+import { play, runCards, decisionEl } from './player.js';
 import { drawLogo } from './logo.js';
 import { MODEL } from './tutor.js';
 
@@ -48,17 +49,15 @@ const routes = {
   play: viewPlay,
   review: viewReview,
   book: viewBook,
-  project: viewProject,
   settings: viewSettings,
 };
 
 function route() {
   const [name, arg] = location.hash.replace(/^#\/?/, '').split('/');
   const view = routes[name] || viewToday;
-  window.scrollTo(0, 0);
   Promise.resolve(view(arg ? decodeURIComponent(arg) : undefined)).catch((err) => {
     console.error(err);
-    shell('today', h('div', { class: 'empty-state' }, h('h2', {}, 'Something went wrong'), h('p', {}, String(err.message || err))));
+    shell('today', h('div', { class: 'empty' }, h('h2', {}, 'Something went wrong'), h('p', {}, String(err.message || err))));
   });
 }
 window.addEventListener('hashchange', route);
@@ -67,7 +66,7 @@ const go = (hash) => {
   else location.hash = hash;
 };
 
-// The page frame for the tab views.
+// The frame for the tab views.
 function shell(tab, ...content) {
   const due = store.dueCards().length;
   const tabs = [
@@ -75,16 +74,15 @@ function shell(tab, ...content) {
     ['map', 'Map', '▦'],
     ['review', 'Review', '↻', due],
     ['book', 'Book', '❏'],
-    ['project', 'Project', '◇'],
   ];
   const header = h(
     'header',
     { class: 'top' },
     inLibrary
-      ? h('button', { class: 'icon lib', 'aria-label': 'Back to the tape library', title: 'Back to the tape library', onclick: ejectToLibrary }, '⏏')
-      : h('span'),
+      ? h('button', { class: 'icon', 'aria-label': 'Back to the tape library', title: 'Back to the tape library', onclick: ejectToLibrary }, '⏏')
+      : h('span', { class: 'icon' }),
     h('canvas', { class: 'logo', 'aria-label': 'Why Not That', role: 'img', onclick: () => go('#/today') }),
-    h('button', { class: 'icon', 'aria-label': 'Settings', onclick: () => go('#/settings') }, '⚙'),
+    h('button', { class: `icon${tab === 'settings' ? ' on' : ''}`, 'aria-label': 'Settings', onclick: () => go('#/settings') }, '⚙'),
   );
   const nav = h(
     'nav',
@@ -98,14 +96,15 @@ function shell(tab, ...content) {
       ),
     ),
   );
+  const stage = h('main', { class: 'stage' }, ...content);
   app.className = 'tabbed';
-  app.replaceChildren(header, h('main', { class: 'page' }, ...content), nav);
+  app.replaceChildren(header, stage, nav);
   drawLogo(header.querySelector('.logo'));
+  autofit(stage);
+  return stage;
 }
 
 // ---- helpers --------------------------------------------------------------
-
-const plural = (n, word) => (n ? `${n} ${word}${n > 1 ? 's' : ''}` : null);
 
 function status(id) {
   const rec = store.peek(id);
@@ -121,18 +120,28 @@ function nextUp() {
   return C.path.find((p) => status(p.id) === 'ready') || null;
 }
 
+const MARK = { done: '✓', started: '◐', ready: '', coming: '' };
+
 function sessionRow(id) {
   const meta = C.byId[id];
   const st = status(id);
-  const mark = { done: '✓', started: '◐', ready: '○', coming: '·' }[st];
   const inner = [
-    h('span', { class: `mark ${st}`, style: `--c:${track(meta.track).color}` }, mark),
-    h('span', { class: 'rt' }, h('b', {}, meta.title), h('small', {}, meta.summary)),
-    h('span', { class: 'rm' }, st === 'coming' ? 'soon' : `${meta.minutes}′`),
+    h('span', { class: `mark ${st}`, style: `--c:${track(meta.track).color}` }, MARK[st]),
+    h('span', { class: 'rt' }, meta.title),
+    h('span', { class: 'rm' }, st === 'coming' ? 'soon' : pill(meta.track)),
   ];
   return st === 'coming'
     ? h('div', { class: 'row coming' }, ...inner)
     : h('a', { class: `row ${st}`, href: `#/s/${id}` }, ...inner);
+}
+
+// A week as a row of segments, one per session.
+function weekBar(week) {
+  return h(
+    'div',
+    { class: 'weekbar' },
+    week.sessions.map((id) => h('i', { class: status(id), style: `--c:${track(C.byId[id].track).color}`, title: C.byId[id].title })),
+  );
 }
 
 // ---- Today ----------------------------------------------------------------
@@ -140,125 +149,99 @@ function sessionRow(id) {
 async function viewToday() {
   C = await loadCurriculum();
   const done = C.sessions.filter((s) => status(s.id) === 'done').length;
-  const avail = C.sessions.filter((s) => ready(s)).length;
   const due = store.dueCards().length;
   const next = nextUp();
-  const parts = [];
-
-  parts.push(
-    h(
-      'div',
-      { class: 'stats' },
-      h('div', {}, h('b', {}, store.streak()), h('span', {}, 'day streak')),
-      h('div', {}, h('b', {}, `${done}/${C.sessions.length}`), h('span', {}, 'sessions')),
-      h('div', {}, h('b', {}, due), h('span', {}, 'cards due')),
-    ),
-  );
+  const week = C.weeks.find((w) => w.n === (next?.week || C.weeks.length)) || C.weeks[0];
+  const weekDone = week.sessions.filter((id) => status(id) === 'done').length;
+  const parts = [
+    h('div', { class: 'kicker' }, h('span', {}, `Week ${week.n} · ${week.title}`), h('span', {}, `${weekDone}/${week.sessions.length}`)),
+    weekBar(week),
+  ];
 
   if (next) {
     const meta = C.byId[next.id];
     const rec = store.peek(next.id);
-    const t = track(meta.track);
+    const lesson = await loadLesson(next.id).catch(() => null);
+    const steps = lesson?.steps.length;
     parts.push(
       h(
         'a',
-        { class: 'hero', href: `#/s/${next.id}`, style: `--c:${t.color}` },
-        h('div', { class: 'kicker' }, h('span', {}, next.started ? 'Continue' : 'Next up'), h('span', {}, `Week ${next.week}`)),
+        { class: 'hero', href: `#/s/${next.id}`, style: `--c:${track(meta.track).color}` },
+        h('div', { class: 'meta' }, pill(meta.track), h('span', {}, `${meta.minutes} min`)),
         h('h2', {}, meta.title),
         h('p', {}, meta.summary),
         h(
-          'div',
-          { class: 'meta' },
-          pill(meta.track),
-          h('span', {}, `${meta.minutes} min`),
-          next.started ? h('span', {}, `step ${rec.step + 1}`) : null,
+          'span',
+          { class: 'primary wide' },
+          next.started && steps ? `Resume · ${Math.min(rec.step + 1, steps)} of ${steps}` : 'Start ▸',
         ),
-        h('span', { class: 'go' }, next.started ? 'Resume ▸' : 'Start ▸'),
       ),
     );
+    const rest = week.sessions.filter((id) => id !== next.id).slice(0, 4);
+    if (rest.length) parts.push(h('div', { class: 'rows' }, rest.map(sessionRow)));
   } else {
-    parts.push(
-      h(
-        'div',
-        { class: 'hero quiet' },
-        h('h2', {}, avail ? 'All caught up' : 'Lessons on the way'),
-        h('p', {}, `You've done every lesson written so far (${avail}). More are coming. Meanwhile, review keeps it fresh.`),
-      ),
-    );
+    parts.push(h('div', { class: 'hero quiet' }, h('h2', {}, 'All caught up'), h('p', {}, 'Every written session is done. New ones appear on the map as they are written.')));
   }
 
-  if (due)
-    parts.push(
-      h(
-        'a',
-        { class: 'cta', href: '#/review' },
-        h('b', {}, `Review ${due} card${due > 1 ? 's' : ''}`),
-        h('span', {}, 'A few minutes of recall. It is what makes the sessions stick.'),
-      ),
-    );
-
-  const week = C.weeks.find((w) => w.n === (next?.week || 1)) || C.weeks[0];
   parts.push(
-    h('h3', { class: 'section' }, `Week ${week.n} · ${week.title}`),
-    h('div', { class: 'rows' }, week.sessions.map(sessionRow)),
+    h(
+      'div',
+      { class: 'tiles' },
+      h('a', { class: `tile${due ? ' hot' : ''}`, href: '#/review' }, h('b', {}, due), h('span', {}, due === 1 ? 'card due' : 'cards due')),
+      h('div', { class: 'tile' }, h('b', {}, store.streak()), h('span', {}, 'day streak')),
+      h('a', { class: 'tile', href: '#/map' }, h('b', {}, done), h('span', {}, `of ${C.sessions.length} done`)),
+    ),
   );
-  if (!store.get().days.length)
-    parts.push(
-      h(
-        'section',
-        { class: 'card intro' },
-        mdEl(
-          '**How this works.** Each session is a realistic problem. You commit to an answer before you are taught, then pick the reasons that hold up, estimate, and spot flaws. The constraints change halfway through, and you decide whether your answer survives.\n\n' +
-            'Sessions take 40 to 60 minutes and save after every step, so stop whenever you like. Key decisions go into your **Book**; short **Review** cards come back over the following weeks.',
-        ),
-      ),
-    );
   shell('today', ...parts);
 }
 
-// ---- Map ------------------------------------------------------------------
+// ---- Map: one week per screen ---------------------------------------------
 
 async function viewMap() {
   C = await loadCurriculum();
-  const mode = sessionStorage.getItem('mapMode') || 'week';
-  const toggle = h(
-    'div',
-    { class: 'seg' },
-    ['week', 'track'].map((m) =>
-      h(
-        'button',
-        {
-          class: m === mode ? 'on' : '',
-          onclick: () => {
-            sessionStorage.setItem('mapMode', m);
-            viewMap();
+  const fallback = nextUp()?.week || 1;
+  let n = Number(sessionStorage.getItem('mapWeek')) || fallback;
+  const show = () => {
+    n = Math.max(1, Math.min(C.weeks.length, n));
+    sessionStorage.setItem('mapWeek', n);
+    const week = C.weeks[n - 1];
+    const strip = h(
+      'div',
+      { class: 'weeks' },
+      C.weeks.map((w) => {
+        const d = w.sessions.filter((id) => status(id) === 'done').length / w.sessions.length;
+        const written = w.sessions.some((id) => ready(C.byId[id]));
+        return h(
+          'button',
+          {
+            class: `wk${w.n === n ? ' on' : ''}${written ? '' : ' soon'}`,
+            style: `--d:${d}`,
+            'aria-label': `Week ${w.n}`,
+            onclick: () => {
+              n = w.n;
+              show();
+            },
           },
-        },
-        m === 'week' ? 'By week' : 'By track',
+          w.n,
+        );
+      }),
+    );
+    const stage = shell(
+      'map',
+      h('div', { class: 'pagehead' }, h('h1', {}, 'Map'), h('span', { class: 'count' }, `${C.sessions.filter((s) => status(s.id) === 'done').length}/${C.sessions.length} done`)),
+      strip,
+      h(
+        'div',
+        { class: 'pager' },
+        h('button', { class: 'icon', 'aria-label': 'Previous week', disabled: n === 1, onclick: () => ((n -= 1), show()) }, '‹'),
+        h('div', {}, h('b', {}, `Week ${week.n}`), h('span', {}, week.title)),
+        h('button', { class: 'icon', 'aria-label': 'Next week', disabled: n === C.weeks.length, onclick: () => ((n += 1), show()) }, '›'),
       ),
-    ),
-  );
-  const groups = [];
-  if (mode === 'week') {
-    for (const w of C.weeks)
-      groups.push(h('h3', { class: 'section' }, `Week ${w.n} · ${w.title}`), h('div', { class: 'rows' }, w.sessions.map(sessionRow)));
-  } else {
-    for (const t of C.tracks) {
-      const ids = C.sessions.filter((s) => s.track === t.id).map((s) => s.id);
-      const done = ids.filter((id) => status(id) === 'done').length;
-      groups.push(
-        h(
-          'div',
-          { class: 'trackhead', style: `--c:${t.color}` },
-          h('h3', {}, t.name),
-          h('span', {}, `${done}/${ids.length}`),
-          h('p', {}, t.blurb),
-        ),
-        h('div', { class: 'rows' }, ids.map(sessionRow)),
-      );
-    }
-  }
-  shell('map', h('div', { class: 'pagehead' }, h('h1', {}, 'The map'), toggle), ...groups);
+      h('div', { class: 'rows' }, week.sessions.map(sessionRow)),
+    );
+    swipe(stage, () => n > 1 && ((n -= 1), show()), () => n < C.weeks.length && ((n += 1), show()));
+  };
+  show();
 }
 
 // ---- a session's front page -----------------------------------------------
@@ -268,8 +251,9 @@ async function viewIntro(id) {
   const meta = C.byId[id];
   if (!meta) return go('#/map');
   const t = track(meta.track);
+  const head = (...extra) => [h('div', { class: 'meta' }, pill(meta.track), ...extra), h('h1', { class: 'title' }, meta.title)];
   if (!ready(meta)) {
-    shell('map', h('div', { class: 'intro-page', style: `--c:${t.color}` }, pill(meta.track), h('h1', {}, meta.title), h('p', { class: 'lede' }, meta.summary), h('p', { class: 'hint' }, 'This lesson is not written yet.')));
+    shell('map', h('div', { class: 'intro', style: `--c:${t.color}` }, ...head(), h('p', { class: 'lede' }, meta.summary), h('p', { class: 'hint' }, 'Not written yet.')));
     return;
   }
   const lesson = await loadLesson(id);
@@ -277,21 +261,19 @@ async function viewIntro(id) {
   const due = store.dueCards().length;
   const st = status(id);
   const buttons = [];
-  if (st === 'started')
-    buttons.push(h('button', { class: 'primary wide', onclick: () => go(`#/play/${id}`) }, `Continue · step ${rec.step + 1} of ${lesson.steps.length}`));
+  if (st === 'started') buttons.push(h('button', { class: 'primary wide', onclick: () => go(`#/play/${id}`) }, `Resume · ${Math.min(rec.step + 1, lesson.steps.length)} of ${lesson.steps.length}`));
   else if (st === 'done') buttons.push(h('button', { class: 'primary wide', onclick: () => go(`#/play/${id}`) }, 'See the recap'));
-  else {
-    if (due) buttons.push(h('button', { class: 'ghost wide', onclick: () => go(`#/review/${id}`) }, `Warm up first · ${Math.min(due, 6)} cards`));
-    buttons.push(h('button', { class: 'primary wide', onclick: () => go(`#/play/${id}`) }, 'Start'));
-  }
+  else buttons.push(h('button', { class: 'primary wide', onclick: () => go(`#/play/${id}`) }, 'Start'));
+  const second = [];
+  if (st === 'ready' && due) second.push(h('button', { class: 'ghost', onclick: () => go(`#/review/${id}`) }, `Warm up · ${Math.min(due, 6)} cards`));
   if (st !== 'ready')
-    buttons.push(
+    second.push(
       h(
         'button',
         {
-          class: 'ghost wide',
+          class: 'ghost',
           onclick: () => {
-            if (!confirm('Start this session again from the beginning? Your answers here are cleared; your review cards stay.')) return;
+            if (!confirm('Start this session again? Your answers here are cleared; review cards stay.')) return;
             delete store.get().sessions[id];
             store.save();
             go(`#/play/${id}`);
@@ -300,34 +282,19 @@ async function viewIntro(id) {
         'Start again',
       ),
     );
-  const counts = {};
-  for (const s of lesson.steps) counts[s.type] = (counts[s.type] || 0) + 1;
   shell(
     'map',
     h(
       'div',
-      { class: 'intro-page', style: `--c:${t.color}` },
-      h('div', { class: 'meta' }, pill(meta.track), h('span', {}, `${lesson.minutes} min`), h('span', {}, `${lesson.steps.length} steps`)),
-      h('h1', {}, lesson.title),
+      { class: 'intro', style: `--c:${t.color}` },
+      ...head(h('span', {}, `${lesson.minutes} min`), h('span', {}, `${lesson.steps.length} screens`)),
       h('p', { class: 'lede' }, lesson.summary),
       lesson.goals.length
-        ? h('section', { class: 'card' }, h('h3', {}, 'By the end you can'), h('ul', { class: 'goals' }, lesson.goals.map((g) => h('li', { html: inline(g) }))))
+        ? h('div', { class: 'goals' }, h('div', { class: 'lbl' }, 'You will be able to'), h('ul', {}, lesson.goals.map((g) => h('li', { html: inline(g) }))))
         : null,
-      h(
-        'p',
-        { class: 'hint' },
-        [
-          plural(counts.choice, 'decision'),
-          plural(counts.reasons, 'reason pick'),
-          plural(counts.estimate, 'estimate'),
-          plural(counts.flaw, 'flaw hunt'),
-          plural(counts.order, 'ordering'),
-        ]
-          .filter(Boolean)
-          .join(' · '),
-      ),
-      h('div', { class: 'buttons' }, buttons),
+      meta.track === 'capstone' && C.capstone ? mdEl(C.capstone, 'prose hint') : null,
     ),
+    h('div', { class: 'actions' }, ...buttons, second.length ? h('div', { class: 'row2' }, ...second) : null),
   );
 }
 
@@ -338,8 +305,6 @@ async function viewPlay(id) {
   const meta = C.byId[id];
   if (!ready(meta)) return go('#/map');
   const lesson = await loadLesson(id);
-  app.className = 'playing';
-  app.replaceChildren();
   const i = C.path.findIndex((p) => p.id === id);
   const nextId = C.path.slice(i + 1).find((p) => ready(C.byId[p.id]) && status(p.id) !== 'done')?.id;
   play(app, lesson, {
@@ -366,192 +331,108 @@ async function cardsFor(ids) {
   return out;
 }
 
-async function viewReview(then) {
+// #/review shows what's due; #/review/go runs the due cards; #/review/practice
+// runs a few anyway; #/review/<session> is a warm-up before that session.
+async function viewReview(arg) {
   C = await loadCurriculum();
-  let ids = store.dueCards();
-  let practice = false;
-  if (!ids.length) {
-    const all = Object.keys(store.get().cards);
-    const nextDue = Math.min(...Object.values(store.get().cards).map((c) => c.due));
-    const when = Number.isFinite(nextDue) ? new Date(nextDue).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }) : null;
-    shell(
-      'review',
-      h('div', { class: 'pagehead' }, h('h1', {}, 'Review')),
-      h(
-        'div',
-        { class: 'empty-state' },
-        h('h2', {}, all.length ? 'Nothing due' : 'No cards yet'),
-        h('p', {}, all.length ? `Next card comes back ${when}.` : 'Finish a session and its cards appear here the next day.'),
-        all.length
-          ? h(
-              'button',
-              {
-                class: 'ghost',
-                onclick: async () => {
-                  practice = true;
-                  ids = shuffled(all, Date.now()).map(([v]) => v).slice(0, 6);
-                  run(await cardsFor(ids));
-                },
-              },
-              'Practise a few anyway',
-            )
-          : null,
-        then ? h('button', { class: 'primary', onclick: () => go(`#/play/${then}`) }, 'Start the session') : null,
-      ),
-    );
+  const all = Object.keys(store.get().cards);
+  const due = store.dueCards();
+  if (arg) {
+    const practice = arg === 'practice';
+    const ids = practice ? shuffled(all, Date.now()).map(([v]) => v).slice(0, 6) : arg === 'go' ? due : due.slice(0, 6);
+    const cards = await cardsFor(ids);
+    if (!cards.length) return go('#/review');
+    const then = C.byId[arg] ? arg : null;
+    runCards(app, cards, { practice, onExit: () => go(then ? `#/play/${then}` : '#/review') });
     return;
   }
-  if (then) ids = ids.slice(0, 6);
-  run(await cardsFor(ids));
-
-  function run(cards) {
-    let n = 0;
-    let right = 0;
-    const show = () => {
-      if (n >= cards.length) {
-        store.studied();
-        shell(
-          'review',
-          h('div', { class: 'pagehead' }, h('h1', {}, 'Review')),
-          h(
-            'div',
-            { class: 'empty-state' },
-            h('h2', {}, `${right} of ${cards.length} right`),
-            h('p', {}, practice ? 'Practice rounds do not move the schedule.' : 'Missed cards come back later today; the rest at longer intervals.'),
-            then ? h('button', { class: 'primary', onclick: () => go(`#/play/${then}`) }, 'Start the session') : h('a', { class: 'primary btn', href: '#/today' }, 'Back to Today'),
-          ),
-        );
-        return;
-      }
-      const { id, card, lesson } = cards[n];
-      const opts = h('div', { class: 'options' });
-      const after = h('div');
-      let answered = false;
-      for (const [it, k] of shuffled(card.items, id + store.get().cards[id]?.right)) {
-        opts.append(
-          h(
-            'button',
-            {
-              class: 'option',
-              'data-i': k,
-              onclick: (e) => {
-                if (answered) return;
-                answered = true;
-                const ok = it.kind === 'key';
-                if (ok) right++;
-                if (!practice) store.grade(id, ok);
-                opts.querySelectorAll('.option').forEach((b) => {
-                  const kk = Number(b.dataset.i);
-                  b.disabled = true;
-                  if (card.items[kk].kind === 'key') b.classList.add('right');
-                  else if (b === e.currentTarget) b.classList.add('wrong');
-                });
-                e.currentTarget.classList.add('picked');
-                if (card.after) after.append(mdEl(card.after, 'prose after'));
-                after.append(h('button', { class: 'primary wide', onclick: () => (n++, show()) }, n + 1 < cards.length ? 'Next card' : 'Finish'));
-              },
-            },
-            h('span', { html: inline(it.text) }),
-          ),
-        );
-      }
-      shell(
-        'review',
-        h('div', { class: 'pagehead' }, h('h1', {}, practice ? 'Practice' : 'Review'), h('span', { class: 'count' }, `${n + 1} / ${cards.length}`)),
-        h('div', { class: 'reviewcard' }, h('div', { class: 'meta' }, pill(lesson.track), h('small', {}, lesson.title)), mdEl(card.prompt), opts, after),
-      );
-    };
-    show();
-  }
+  const nextDue = Math.min(...Object.values(store.get().cards).map((c) => c.due));
+  const when = Number.isFinite(nextDue) ? new Date(nextDue).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' }) : null;
+  const cards = all.length;
+  shell(
+    'review',
+    h('div', { class: 'pagehead' }, h('h1', {}, 'Review'), h('span', { class: 'count' }, `${cards} card${cards === 1 ? '' : 's'}`)),
+    h(
+      'div',
+      { class: 'empty' },
+      h('div', { class: 'bigscore' }, h('b', {}, due.length), h('span', {}, 'due now')),
+      h(
+        'p',
+        {},
+        due.length
+          ? `About ${Math.max(1, Math.round(due.length * 0.4))} min. A right answer pushes a card further out: 1, 3, 7, 16, 35, 80 days.`
+          : cards
+            ? `Next one is due ${when}.`
+            : 'Each finished session adds a few cards. They start the next day.',
+      ),
+    ),
+    h(
+      'div',
+      { class: 'actions' },
+      due.length ? h('button', { class: 'primary wide', onclick: () => go('#/review/go') }, `Review ${due.length}`) : null,
+      cards ? h('button', { class: 'ghost wide', onclick: () => go('#/review/practice') }, 'Practise 6 at random') : null,
+    ),
+  );
 }
 
-// ---- the Decision Book ----------------------------------------------------
+// ---- the Decision Book: one entry per screen ------------------------------
 
 async function viewBook() {
   C = await loadCurriculum();
   const done = C.path.filter((p) => status(p.id) === 'done').map((p) => p.id);
   const entries = [];
+  const docs = [];
   for (const id of done) {
     try {
       const lesson = await loadLesson(id);
       for (const d of lesson.decisions) entries.push({ d, lesson });
+      if (lesson.doc) docs.push(lesson.doc);
     } catch {
       /* skip */
     }
   }
-  const list = h('div', { class: 'book' });
-  const fill = (q) => {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const hits = entries.filter(({ d, lesson }) => {
-      const hay = `${d.choose} ${d.over} ${d.when} ${d.because} ${lesson.title}`.toLowerCase();
-      return words.every((w) => hay.includes(w));
-    });
-    list.replaceChildren(
-      ...hits.map(({ d, lesson }) =>
-        decisionEl(d, h('a', { class: 'from', href: `#/s/${lesson.id}` }, pill(lesson.track), ' ', lesson.title)),
+  const exportBook = () => {
+    const text = entries
+      .map(({ d, lesson }) => `### Choose ${d.choose} over ${d.over}\n*${lesson.title}*\n\n- **When:** ${d.when}\n- **Because:** ${d.because}\n`)
+      .join('\n');
+    download('decision-book.md', `# Decision Book\n\n${text}`, 'text/markdown');
+  };
+  if (!entries.length) {
+    shell(
+      'book',
+      h('div', { class: 'pagehead' }, h('h1', {}, 'Book')),
+      h('div', { class: 'empty' }, h('h2', {}, 'Empty for now'), h('p', {}, 'Each session ends with its key trade-offs: choose this, over that, when, because. They collect here.')),
+    );
+    return;
+  }
+  let n = Math.min(Number(sessionStorage.getItem('bookAt')) || 0, entries.length - 1);
+  const show = () => {
+    n = (n + entries.length) % entries.length;
+    sessionStorage.setItem('bookAt', n);
+    const { d, lesson } = entries[n];
+    const stage = shell(
+      'book',
+      h('div', { class: 'pagehead' }, h('h1', {}, 'Book'), h('span', { class: 'count' }, `${n + 1} / ${entries.length}`)),
+      h('div', { class: 'bookcard', style: `--c:${track(lesson.track).color}` }, decisionEl(d), h('a', { class: 'from', href: `#/s/${lesson.id}` }, pill(lesson.track), ' ', lesson.title)),
+      h(
+        'div',
+        { class: 'pager' },
+        h('button', { class: 'icon', 'aria-label': 'Previous', onclick: () => ((n -= 1), show()) }, '‹'),
+        h('div', { class: 'pdots' }, entries.length <= 24 ? entries.map((_, i) => h('i', { class: i === n ? 'on' : '' })) : null),
+        h('button', { class: 'icon', 'aria-label': 'Next', onclick: () => ((n += 1), show()) }, '›'),
+      ),
+      h(
+        'div',
+        { class: 'actions row2' },
+        h('button', { class: 'ghost', onclick: exportBook }, 'Export book'),
+        docs.length
+          ? h('button', { class: 'ghost', onclick: () => download('ask-the-docs-design.md', docs.join('\n\n'), 'text/markdown') }, 'Design doc')
+          : null,
       ),
     );
-    if (!hits.length) list.append(h('p', { class: 'hint center' }, entries.length ? 'Nothing matches.' : 'Your Decision Book fills up as you finish sessions.'));
+    swipe(stage, () => ((n -= 1), show()), () => ((n += 1), show()));
   };
-  const search = h('input', { type: 'search', placeholder: 'Search decisions', oninput: (e) => fill(e.target.value) });
-  shell(
-    'book',
-    h('div', { class: 'pagehead' }, h('h1', {}, 'Decision Book'), h('span', { class: 'count' }, entries.length)),
-    h('p', { class: 'hint' }, 'Every "choose this over that, when, because" from your sessions. Read it the week before an interview.'),
-    entries.length ? search : null,
-    list,
-    entries.length
-      ? h(
-          'button',
-          {
-            class: 'ghost wide',
-            onclick: () => {
-              const text = entries
-                .map(({ d, lesson }) => `### Choose ${d.choose} over ${d.over}\n*${lesson.title}*\n\n- **When:** ${d.when}\n- **Because:** ${d.because}\n`)
-                .join('\n');
-              download('decision-book.md', `# Decision Book\n\n${text}`, 'text/markdown');
-            },
-          },
-          'Download as Markdown',
-        )
-      : null,
-  );
-  fill('');
-}
-
-// ---- the capstone project -------------------------------------------------
-
-async function viewProject() {
-  C = await loadCurriculum();
-  const stages = C.sessions.filter((s) => s.track === 'capstone');
-  const sections = [];
-  for (const s of stages) {
-    if (status(s.id) !== 'done') continue;
-    try {
-      const lesson = await loadLesson(s.id);
-      if (lesson.doc) sections.push({ s, doc: lesson.doc });
-    } catch {
-      /* skip */
-    }
-  }
-  shell(
-    'project',
-    h('div', { class: 'pagehead' }, h('h1', {}, 'Ask the Docs')),
-    mdEl(C.capstone || ''),
-    h('h3', { class: 'section' }, 'Stages'),
-    h('div', { class: 'rows' }, stages.map((s) => sessionRow(s.id))),
-    h('h3', { class: 'section' }, 'Your design doc'),
-    sections.length
-      ? h('div', { class: 'card doc' }, sections.map(({ doc }) => mdEl(doc)))
-      : h('p', { class: 'hint' }, 'Each finished stage adds a section here. At the end it is a design doc and an agent-ready build spec you can export.'),
-    sections.length
-      ? h(
-          'button',
-          { class: 'ghost wide', onclick: () => download('ask-the-docs-design.md', sections.map((x) => x.doc).join('\n\n'), 'text/markdown') },
-          'Download the doc',
-        )
-      : null,
-  );
+  show();
 }
 
 // ---- Settings -------------------------------------------------------------
@@ -577,7 +458,7 @@ function viewSettings() {
         ),
       ),
     );
-  const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'sk-ant-…', value: s.apiKey || '' });
+  const key = h('input', { type: 'password', autocomplete: 'off', placeholder: 'Anthropic API key (optional)', value: s.apiKey || '' });
   const file = h('input', {
     type: 'file',
     accept: 'application/json,.json',
@@ -595,63 +476,43 @@ function viewSettings() {
     },
   });
   shell(
-    'today',
+    'settings',
     h('div', { class: 'pagehead' }, h('h1', {}, 'Settings')),
-    h('section', { class: 'card' }, h('h3', {}, 'Appearance'), h('label', { class: 'field' }, 'Theme', seg('theme', [['dark', 'Dark'], ['light', 'Light']])), h('label', { class: 'field' }, 'Text size', seg('size', [['s', 'S'], ['m', 'M'], ['l', 'L']]))),
+    h('div', { class: 'field' }, h('span', {}, 'Theme'), seg('theme', [['dark', 'Dark'], ['light', 'Light']])),
+    h('div', { class: 'field' }, h('span', {}, 'Text'), seg('size', [['s', 'S'], ['m', 'M'], ['l', 'L']])),
+    h('div', { class: 'lbl' }, 'Claude tutor'),
     h(
-      'section',
-      { class: 'card' },
-      h('h3', {}, 'Claude tutor (optional)'),
-      mdEl(
-        `Without a key, **Talk it through** copies your answer and a tutor prompt for you to paste into Claude. With an Anthropic API key, Claude replies right here (model \`${MODEL}\`, roughly 1–3 cents a reply). The key is stored only on this device and is sent only to api.anthropic.com. It is never included in exports.`,
-      ),
-      key,
-      h('label', { class: 'field' }, 'Effort', seg('effort', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])),
-      h(
-        'div',
-        { class: 'buttons row2' },
-        h(
-          'button',
-          {
-            class: 'primary',
-            onclick: () => {
-              store.setSetting('apiKey', key.value.trim());
-              toast(key.value.trim() ? 'Key saved on this device' : 'Key removed');
-            },
-          },
-          'Save key',
-        ),
-        s.apiKey
-          ? h(
-              'button',
-              {
-                class: 'ghost',
-                onclick: () => {
-                  store.setSetting('apiKey', '');
-                  viewSettings();
-                },
-              },
-              'Remove',
-            )
-          : null,
-      ),
+      'p',
+      { class: 'hint' },
+      `With a key, “Ask Claude” replies in the app (${MODEL}, a few cents a reply). Without one, it copies a prompt for claude.ai. The key stays on this device.`,
     ),
     h(
-      'section',
-      { class: 'card' },
-      h('h3', {}, 'Progress'),
-      h('p', { class: 'hint' }, 'Progress lives on this device. Export it to keep a copy or move to another phone.'),
-      h(
-        'div',
-        { class: 'buttons row2' },
-        h('button', { class: 'ghost', onclick: () => download(`why-not-that-${store.today()}.json`, store.exportJSON()) }, 'Export'),
-        h('button', { class: 'ghost', onclick: () => file.click() }, 'Import'),
-        file,
-      ),
+      'div',
+      { class: 'keyrow' },
+      key,
       h(
         'button',
         {
-          class: 'ghost danger wide',
+          class: 'ghost',
+          onclick: () => {
+            store.setSetting('apiKey', key.value.trim());
+            toast(key.value.trim() ? 'Key saved on this device' : 'Key removed');
+          },
+        },
+        'Save',
+      ),
+    ),
+    h('div', { class: 'field' }, h('span', {}, 'Effort'), seg('effort', [['low', 'Low'], ['medium', 'Med'], ['high', 'High']])),
+    h('div', { class: 'lbl' }, 'Progress on this device'),
+    h(
+      'div',
+      { class: 'row3' },
+      h('button', { class: 'ghost', onclick: () => download(`why-not-that-${store.today()}.json`, store.exportJSON()) }, 'Export'),
+      h('button', { class: 'ghost', onclick: () => file.click() }, 'Import'),
+      h(
+        'button',
+        {
+          class: 'ghost danger',
           onclick: () => {
             if (!confirm('Erase all progress, review cards and streak on this device?')) return;
             store.reset();
@@ -659,10 +520,10 @@ function viewSettings() {
             go('#/today');
           },
         },
-        'Erase progress',
+        'Erase',
       ),
+      file,
     ),
-    h('p', { class: 'hint center' }, 'Why Not That · part of the MNBG Tape Library'),
   );
 }
 

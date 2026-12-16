@@ -1,7 +1,7 @@
 {
   "name": "Why Not That",
   "short_name": "Why Not That",
-  "description": "Long, guided sessions that train the reasoning behind ML and engineering decisions.",
+  "description": "Short sessions that train the reasoning behind ML and engineering decisions.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
