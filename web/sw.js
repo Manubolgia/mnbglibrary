@@ -5,7 +5,7 @@
 // this app's prefix are ever cleared.
 
 const PREFIX = 'mnbglibrary-';
-const VERSION = `${PREFIX}v10`;
+const VERSION = `${PREFIX}v11`;
 const SHELL = [
   './',
   './index.html',
