@@ -1,0 +1,181 @@
+id: m-training-memory
+title: Where training memory goes
+track: mle
+minutes: 15
+summary: Weights, gradients, Adam and activations: why a 7B model won't train on one 80 GB GPU.
+goal: Count bytes per parameter for mixed-precision Adam
+goal: Estimate activation memory, and trade it for compute
+goal: Choose between checkpointing, sharding and offload
+
+::: brief
+A 7B model is 14 GB in bf16, and serving it on one 80 GB GPU is easy.
+
+Training it on that GPU fails with out-of-memory before the first step. Where does the rest go?
+:::
+
+::: cold
+Training 7B with Adam in mixed precision: memory for weights, gradients and optimizer state, before activations?
+[ ] ~14 GB
+[ ] ~28 GB
+[ ] ~112 GB
+[ ] ~500 GB
+---
+~112 GB: about **16 bytes per parameter** before a single activation is stored.
+:::
+
+::: read title="16 bytes per parameter"
+| | Bytes |
+|---|---|
+| Weights, bf16 | 2 |
+| Gradients, bf16 | 2 |
+| Master weights, fp32 | 4 |
+| Adam's m and v, fp32 | 8 |
+| **Total** | **16** |
+
+Activations come on top, and grow with batch size and sequence length.
+:::
+
+::: choice title="Why an fp32 copy?"
+The forward and backward passes run in bf16. Why keep fp32 master weights?
+[x] Updates are tiny next to the weights; in bf16 they'd round away
+  -> bf16 has about 3 significant digits. Adding 1e-4 to 1.0 in bf16 gives 1.0: the update is lost.
+[ ] fp32 is faster on GPUs
+  -> bf16 matmuls are much faster. The copy is for precision.
+[ ] Checkpoints must be saved in fp32
+  -> They could be saved in bf16. The copy is for the update.
+[ ] Adam needs fp32 gradients
+  -> Gradients are often bf16. The weights are what accumulate tiny changes.
+:::
+
+::: estimate answer=146 unit="GB" tol=1.5
+With FlashAttention, activations take about **34 × hidden × tokens × layers** bytes. A 7B model has hidden 4,096 and 32 layers. A micro-batch of 8 sequences of 4,096 tokens: how many GB?
+---
+34 × 4,096 × 32,768 × 32 ≈ **146 GB**, more than weights and optimizer state together. Activations scale with tokens per GPU, so they're what you cut first.
+:::
+
+::: choice title="Out of memory by 2×"
+Activations don't fit. What's the cheapest fix that keeps the batch size?
+[x] Activation checkpointing: keep each block's input, recompute the rest during backward
+  -> Activations shrink to about one tensor per block, for roughly a third more compute.
+[~] Smaller micro-batches with gradient accumulation
+  -> Also keeps the effective batch. Very small micro-batches can make matmuls less efficient.
+[ ] Replace Adam with SGD
+  -> Saves 8 bytes per parameter, but activations were the problem.
+[ ] Store the weights in int8
+  -> Weights weren't the problem, and int8 training isn't a drop-in change.
+:::
+
+::: read title="Sharding the 16 bytes"
+| | Each GPU holds |
+|---|---|
+| DDP | all 16 bytes per parameter |
+| ZeRO-1 | optimizer state split across GPUs |
+| ZeRO-2 | + gradients split |
+| ZeRO-3 / FSDP | + weights split, gathered layer by layer |
+
+The price is more communication, mostly overlapped with compute.
+:::
+
+::: estimate answer=14 unit="GB per GPU" tol=1.3
+7B with FSDP across 8 GPUs. Weights, gradients and optimizer state per GPU?
+---
+112 GB ÷ 8 = **14 GB** per GPU, leaving room for activations. Communication: each layer's weights are gathered before use and freed after.
+:::
+
+::: choice title="Bigger model" twist="The model is now 70B, on 8 GPUs of 80 GB."
+Does FSDP alone make training fit?
+[x] No: 1,120 GB of state is 140 GB per GPU. More GPUs, or offload
+  -> Sharding divides the state; it doesn't shrink it. 16 bytes × 70B ÷ 8 is still too much.
+[~] Yes, with optimizer state offloaded to CPU memory
+  -> Can fit on a host with ~1 TB of RAM, but each step slows down on PCIe transfers.
+[ ] Yes: FSDP shards everything
+  -> Shards it, yes. 140 GB per GPU still doesn't fit in 80.
+[ ] Yes, with activation checkpointing
+  -> Checkpointing cuts activations, not the 16 bytes per parameter.
+:::
+
+::: flaw title="Review a memory plan"
+Tap the mistakes.
+[ ] 7B model, bf16 mixed precision, AdamW.
+[!] Weights are 14 GB, so one 24 GB GPU is enough.
+  -> Training needs ~16 bytes per parameter: 112 GB before activations.
+[ ] Activation checkpointing on every block.
+[!] Gradient accumulation will cut optimizer memory.
+  -> Accumulation cuts activations per step. Optimizer state doesn't change.
+[ ] FSDP across 8 GPUs.
+:::
+
+::: build
+**Predict, then measure.** 40 minutes, any GPU (a free notebook GPU works).
+
+- Train a ~50M-parameter GPT; log `torch.cuda.max_memory_allocated()`
+- Predict it first: 16 bytes per parameter, plus activations
+- Then double the batch, then turn on activation checkpointing
+- Explain each gap between prediction and measurement
+:::
+
+::: decision
+choose: 16 bytes per parameter, plus activations
+over: Weight size
+when: Sizing memory for training with Adam
+because: Gradients, fp32 master weights and two Adam moments come on top of the weights.
+:::
+
+::: decision
+choose: Activation checkpointing
+over: Shrinking the batch
+when: Activations don't fit
+because: It trades about a third more compute for a large memory cut, without changing the maths.
+:::
+
+::: decision
+choose: FSDP / ZeRO-3
+over: Plain DDP
+when: Weights, gradients and optimizer state don't fit on one GPU
+because: It shards all three across GPUs, at the cost of gathering weights per layer.
+:::
+
+::: card
+Bytes per parameter for mixed-precision Adam training?
+[x] About 16
+[ ] 2
+[ ] 4
+[ ] 8
+---
+2 weights + 2 gradients + 4 master weights + 8 for Adam.
+:::
+
+::: card
+What does activation checkpointing trade?
+[x] About a third more compute for much less activation memory
+[ ] Accuracy for speed
+[ ] Optimizer memory for activations
+[ ] Disk space for memory
+---
+Recompute activations in backward instead of storing them.
+:::
+
+::: card
+Why keep fp32 master weights in mixed precision?
+[x] Small updates would round away in bf16
+[ ] fp32 is faster
+[ ] Checkpoints need fp32
+[ ] Gradients overflow in bf16
+---
+bf16 has about 3 significant digits.
+:::
+
+::: card
+FSDP on 8 GPUs divides which memory by 8?
+[x] Weights, gradients and optimizer state
+[ ] Only optimizer state
+[ ] Only activations
+[ ] Everything, including activations
+---
+Activations depend on each GPU's own micro-batch.
+:::
+
+::: deeper
+- [ZeRO paper (Rajbhandari et al.)](https://arxiv.org/abs/1910.02054)
+- [Reducing activation recomputation (Korthikanti et al.)](https://arxiv.org/abs/2205.05198)
+:::

@@ -9,8 +9,8 @@ It installs to the home screen as its own app and works offline. There's no
 build step: `web/` is served as it is.
 
 The deck also carries one tape that isn't a game: **Why Not That**
-(`web/learn/`), a study app with long, guided sessions on algorithms, LLMs,
-RAG, agents and cloud systems. See [Why Not That](#why-not-that) below.
+(`web/learn/`), a study app with short, guided sessions on ML engineering,
+algorithms, LLMs, RAG, agents and cloud systems. See [Why Not That](#why-not-that) below.
 
 ---
 
@@ -217,9 +217,16 @@ shows why it's right or wrong. Lesson fields have word budgets (checked by
 type slightly rather than scroll.
 
 - **Today**: the next session, the rest of the week, cards due, the streak.
-- **Map**: 72 sessions over 14 weeks, one week per screen. Sessions without a
-  lesson file show as "soon". The capstone, Ask the Docs, is built in stages
-  along the way.
+- **Map**: one week per screen, with a toggle between two paths:
+  - **ML engineer** (the default): 9 weeks on how models compute, memory and
+    number formats, GPU performance, parallelism, experiments, post-training,
+    inference and safety research, with the algorithms practice alongside.
+  - **Applied AI engineer**: 14 weeks on LLMs, prompting, RAG, agents,
+    evals and cloud systems. The capstone, Ask the Docs, is built in stages
+    along the way.
+
+  Both paths draw on one pool of 78 sessions, so a session finished on one
+  counts on the other. Sessions without a lesson file show as "soon".
 - **Review**: each finished session adds cards that come back at growing
   intervals (1, 3, 7, 16, 35, 80 days).
 - **Book**: every "choose this over that, when, because" from finished
@@ -236,7 +243,9 @@ it as a file.
 ### Writing a lesson
 
 A lesson is a plain-text file in `web/learn/content/sessions/`, listed by
-`file` in `content/curriculum.json`. Front matter, then blocks:
+`file` in `content/curriculum.json`, whose `paths` put sessions into weeks
+(a session can sit on more than one path, and every session must be on at
+least one). Front matter, then blocks:
 
 ```
 id: a-hashing
@@ -274,6 +283,7 @@ Shown after answering.
 | `flaw` | tap the bad lines | `[ ]` fine, `[!]` flawed; `lang=python` shows them as code |
 | `decision` | a Decision Book entry | `choose:`, `over:`, `when:`, `because:` lines |
 | `card` | a review card | like `choice` |
+| `build` | "At the keyboard": code to write from a blank file, away from the phone; marked built or later, not graded | Markdown |
 | `deeper`, `doc` | further reading; a capstone design-doc section | Markdown |
 
 Items start at the beginning of a line; `  -> ` on the next, indented line
@@ -287,7 +297,7 @@ two, options of a line or so, a reason in one sentence. The checker enforces
 budgets per field (see `BUDGET` in `tools/check.mjs`): about 70 words for a
 brief or read, 35 for a question, 18 per option, 28 per reason, at most four
 options to a choice and six to a list, ten lines of code of up to 42
-characters. `node tools/fit-screens.mjs` (needs Playwright) then opens every
+characters in a `flaw` and 38 in a `read`. `node tools/fit-screens.mjs` (needs Playwright) then opens every
 step in every answered state at three phone sizes and fails if anything
 would have to scroll; `--shots DIR` saves a screenshot of each.
 

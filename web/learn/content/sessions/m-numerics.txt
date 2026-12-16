@@ -1,0 +1,197 @@
+id: m-numerics
+title: Loss spikes and number formats
+track: mle
+minutes: 15
+summary: fp16, bf16 and fp8, why runs diverge, and what to check first.
+goal: Choose a number format by its range and precision
+goal: Explain warmup, gradient clipping and loss scaling
+goal: Triage a loss spike in the right order
+
+::: brief
+Hour 30 of a training run. The loss jumps from 2.1 to 7 and doesn't come back. Restarting from the last checkpoint costs a day of compute.
+
+Knowing why runs diverge, and what to check first, is a core skill for training large models.
+:::
+
+::: cold
+What's your first move?
+[ ] Lower the learning rate and continue
+[ ] Roll back before the spike and skip the batches around it
+[ ] Restart from scratch with more warmup
+[ ] Switch everything to fp32
+---
+Usually: roll back to a checkpoint before the spike, skip or reshuffle the data there, maybe lower the LR a little. Then find the cause.
+:::
+
+::: read title="Number formats"
+| | Exponent | Mantissa | Max |
+|---|---|---|---|
+| fp32 | 8 | 23 | 3 × 10³⁸ |
+| fp16 | 5 | 10 | 65,504 |
+| bf16 | 8 | 7 | 3 × 10³⁸ |
+| fp8 E4M3 | 4 | 3 | 448 |
+
+Exponent bits set the **range**. Mantissa bits set the **precision**.
+:::
+
+::: choice title="fp16 to bf16"
+Why did large-model training move from fp16 to bf16?
+[x] bf16 has fp32's range, so values don't overflow or underflow, and no loss scaling is needed
+  -> Range was fp16's problem. bf16 gives up precision to get it, which training tolerates well.
+[ ] bf16 is more precise
+  -> Less precise: 7 mantissa bits against fp16's 10.
+[ ] bf16 uses less memory
+  -> Both are 2 bytes.
+[~] bf16 is faster on recent GPUs
+  -> Same tensor-core speed as fp16. The win is range.
+:::
+
+::: choice title="Gradients in fp16"
+Many gradients are around 10⁻⁸. In fp16, what happens, and what's the fix?
+[x] They underflow to zero; scale the loss up before backward and unscale the gradients after
+  -> fp16's smallest value is ~6 × 10⁻⁸. Loss scaling shifts gradients into range, then back.
+[ ] They overflow; clip them
+  -> These are tiny, not huge. Clipping does nothing for underflow.
+[ ] Nothing: fp16 represents 10⁻⁸ fine
+  -> It's below fp16's smallest subnormal.
+[ ] They're rounded, but the error averages out
+  -> Rounding to zero isn't noise. That gradient is simply gone.
+:::
+
+::: estimate answer=0.0078 unit="" tol=1.6
+bf16 has 7 stored mantissa bits. What's the smallest number you can add to 1.0 and get something bigger than 1.0?
+---
+2⁻⁷ ≈ **0.0078**. An update of 10⁻⁴ to a weight of 1.0 vanishes in bf16, which is why optimizers keep fp32 master weights.
+:::
+
+::: reasons title="Causes of loss spikes"
+Which are real causes of spikes in large runs?
+[x] A bad batch: corrupted or highly repetitive data
+  -> One batch of junk can produce one enormous update.
+[x] A learning rate too high for this stage
+  -> Fine early, unstable later as sharpness grows.
+[x] Attention or output logits growing until softmax saturates
+  -> Logits drift up slowly, then gradients blow up.
+[x] Adam updates blowing up when its variance estimate is tiny
+  -> Rarely updated weights get huge steps when ε is too small.
+[!] Too many parameters
+  -> Big models train stably with the right recipe.
+[!] Saving checkpoints too often
+  -> Checkpointing doesn't touch the maths.
+:::
+
+::: order title="Triage a spike"
+Put the checks in order.
+[1] Does the spike line up with specific batches?
+  -> Cheapest check, and bad data is a common cause.
+[2] Look at gradient norms before it
+  -> A climbing norm warns of trouble steps ahead.
+[3] Check logits and activations per layer
+  -> Finds which layer is drifting.
+[4] Roll back past it and skip those batches
+  -> Often enough on its own if it was the data.
+[5] If it recurs: lower the LR, or add QK-norm
+  -> Change the recipe only once you know it's not the data.
+:::
+
+::: choice title="Warmup"
+Why ramp the learning rate up over the first few thousand steps?
+[x] Early on, Adam's statistics are unreliable and weights are random; big steps can blow up
+  -> Adam's variance estimate starts near zero, so early updates are large. Warmup keeps them small while it settles.
+[ ] To let the data loader fill its buffers
+  -> Unrelated to the optimizer.
+[ ] To save compute
+  -> It saves none.
+[~] Only very large models need it
+  -> They need it most, but small transformers diverge without it too.
+:::
+
+::: choice title="It keeps coming back" twist="Spikes return in one layer, with attention logits growing into the thousands."
+Best fix?
+[x] Normalise queries and keys (QK-norm), or cap the logits
+  -> Bounds logit growth directly. Several large training recipes use it.
+[~] Lower the learning rate
+  -> Slows the growth and may be enough, but treats the symptom.
+[ ] More warmup
+  -> Warmup only affects the start. This growth is mid-run.
+[ ] Switch to fp32
+  -> Logits in the thousands saturate softmax in any precision.
+:::
+
+::: flaw title="Review a precision setup"
+Tap the mistakes.
+[ ] Weights and matmuls in bf16.
+[!] Softmax and norms computed in bf16 too.
+  -> Reductions lose precision in bf16. Run softmax, norms and the loss in fp32; autocast does this.
+[ ] fp32 master weights and Adam state.
+[!] Gradient clipping off, to keep updates large.
+  -> Clipping (often at norm 1.0) stops one bad batch from making one huge update.
+[ ] Warmup for 2,000 steps, then cosine decay.
+:::
+
+::: build
+**Make a run diverge on purpose.** 40 minutes, any GPU.
+
+- Train a small transformer in fp16 without loss scaling, then with `GradScaler`, then in bf16
+- Log the share of gradients that are exactly zero in each
+- Then set the LR 10× too high and log the gradient norm and largest attention logit each step. What moves first?
+:::
+
+::: decision
+choose: bf16
+over: fp16 with loss scaling
+when: Mixed-precision training on hardware that supports it
+because: fp32's range means no underflow and no loss scaling, at a precision training tolerates.
+:::
+
+::: decision
+choose: Rolling back and skipping the batches
+over: Lowering the LR and continuing
+when: A single loss spike in a long run
+because: Bad data is common and cheap to rule out; recipe changes can wait for a recurrence.
+:::
+
+::: card
+What do exponent and mantissa bits control?
+[x] Exponent: range. Mantissa: precision
+[ ] Exponent: precision. Mantissa: range
+[ ] Both control range
+[ ] Both control speed
+---
+bf16 keeps fp32's exponent and cuts the mantissa.
+:::
+
+::: card
+Why does fp16 training need loss scaling?
+[x] Small gradients underflow to zero
+[ ] Large gradients overflow
+[ ] fp16 is slower
+[ ] To match bf16
+---
+Scale the loss up, then unscale the gradients.
+:::
+
+::: card
+Attention logits grow into the thousands mid-run. Targeted fix?
+[x] QK-norm or capping the logits
+[ ] More warmup
+[ ] fp32 everywhere
+[ ] A bigger batch
+---
+It bounds the growth directly.
+:::
+
+::: card
+What does gradient clipping protect against?
+[x] One bad batch causing one huge update
+[ ] Underflow
+[ ] Slow convergence
+[ ] Overfitting
+---
+Clip the global norm, often at 1.0.
+:::
+
+::: deeper
+- [Mixed precision training (Micikevicius et al.)](https://arxiv.org/abs/1710.03740)
+- [Small-scale proxies for large-scale instabilities (Wortsman et al.)](https://arxiv.org/abs/2309.14322)
+:::

@@ -1,0 +1,193 @@
+id: m-experiments
+title: Experiments you can trust
+track: mle
+minutes: 15
+summary: Seed noise, ablations and contamination: knowing whether a change really helped.
+goal: Separate a real effect from evaluation and seed noise
+goal: Design an ablation that isolates one change
+goal: Spot test-set leakage and contamination
+
+::: brief
+A teammate's change lifts a benchmark from **62.1% to 63.0%**. They want it in the next big run, which costs a million dollars.
+
+Is 0.9 points real?
+:::
+
+::: cold
+Your answer?
+[ ] Yes: it went up
+[ ] No: under a point never matters
+[ ] Depends on benchmark size and seed-to-seed variance
+[ ] Only if a significance test says so
+---
+It depends on noise: how many questions, and how much scores move between seeds. Measure both before believing a point.
+:::
+
+::: estimate answer=1.5 unit="points" tol=1.4
+The benchmark has **1,000 questions**, accuracy ~62%. What's the standard error of the accuracy, in percentage points?
+---
+√(0.62 × 0.38 ÷ 1,000) ≈ **1.5 points**. A 0.9-point gain sits inside one standard error. On its own, it's indistinguishable from noise.
+:::
+
+::: choice title="Firm it up cheaply"
+What's the most efficient next step?
+[x] Compare both models question by question, on the same questions
+  -> Most questions agree. Only the ones that changed carry signal, so a paired test is far tighter.
+[~] Train 3 seeds of each and compare means
+  -> Also needed: it measures training noise, which a standard error ignores.
+[ ] Report the best of 5 seeds
+  -> The best of several noisy runs always looks like a gain.
+[ ] Add benchmarks until one shows a gain
+  -> Test enough of them and one will, by chance.
+:::
+
+::: read title="Two kinds of noise"
+- **Evaluation noise**: a finite number of questions.
+- **Training noise**: seed, data order, initialisation.
+
+A change is real when its effect beats both, in the same direction, across a few seeds.
+:::
+
+::: reasons title="A fair ablation"
+You're testing a new attention variant. What belongs in the design?
+[x] Same data, tokens and compute for both
+  -> Otherwise you're measuring the budget.
+[x] Tune the baseline's learning rate as hard as the variant's
+  -> An untuned baseline makes anything look good.
+[x] Several seeds of each
+  -> To see the spread, not one draw.
+[x] Two or three model sizes
+  -> Gains that vanish with scale aren't worth a big run.
+[!] Compare with the baseline's published number
+  -> Different data and setup. Not comparable.
+[!] Switch the tokenizer at the same time
+  -> Two changes, one result. You can't tell which helped.
+:::
+
+::: choice title="Scale"
+The variant wins at 100M parameters and loses at 1B. What do you conclude?
+[x] The gain doesn't survive scale; don't bet a big run on it
+  -> Many tricks help small models and wash out. Trust the trend toward the scale you'll train.
+[~] Rerun the 1B with another seed first
+  -> Reasonable before deciding: one 1B run could be an unlucky draw.
+[ ] It will win again at 10B
+  -> Nothing in these results says so.
+[ ] Average the two results
+  -> Averaging across scales hides the trend that matters.
+:::
+
+::: choice title="Too good"
+A new model scores 92% where similar models score 70%. First check?
+[x] Contamination: are the test questions, or near copies, in the training data?
+  -> Web-scale data often contains benchmarks. Search for n-gram overlaps before celebrating.
+[~] The eval harness: is the answer leaking into the prompt?
+  -> Also common. Check both.
+[ ] Run more seeds
+  -> Noise doesn't make 22 points.
+[ ] Publish
+  -> Not before ruling out a leak.
+:::
+
+::: flaw title="Review an experiment report"
+Tap the problems.
+[ ] Baseline and variant trained on the same 20B tokens.
+[!] Variant's LR swept over 5 values; baseline used the default.
+  -> Unequal tuning. The gain may come from the sweep, not the variant.
+[ ] Three seeds each; mean and spread reported.
+[!] Best checkpoint picked by test-set accuracy.
+  -> Selecting on the test set overfits it. Pick on a validation split; report test once.
+[ ] Same eval harness and prompts for both.
+:::
+
+::: order title="Running an experiment"
+Put the steps in order.
+[1] Write the hypothesis and the metric down first
+  -> Stops you choosing the metric that agrees with you afterwards.
+[2] Reproduce the baseline number
+  -> If you can't reproduce it, nothing compares cleanly.
+[3] Change one thing
+  -> One change, one answer.
+[4] Run several seeds of both
+  -> See the spread.
+[5] Read examples, not just the average
+  -> Averages hide where it got better and where worse.
+:::
+
+::: choice title="Crossing curves" twist="The variant's loss is lower for the first 2B tokens; then the curves cross."
+Which result do you report?
+[x] The end of training, at the budget you'll actually use
+  -> Early wins often come from faster early progress, not a better final model.
+[~] Train longer: they might cross back
+  -> Possible, but judge at the budget you'll really train for.
+[ ] The early lead: it shows faster learning
+  -> Only matters if you plan to stop early.
+[ ] The average over the whole curve
+  -> Rewards early speed over the final result.
+:::
+
+::: build
+**How often does nothing "win"?** 45 minutes, any GPU.
+
+- Fine-tune a small model on a classification task, 5 seeds, same config
+- Record the spread of test accuracy
+- Then try a "change" that does nothing, like renaming a variable
+- Compare single runs: how often does the null change look better?
+:::
+
+::: decision
+choose: Paired comparison on the same questions, over several seeds
+over: Comparing two headline numbers
+when: Deciding whether a change helped
+because: Most questions agree; the changed ones carry the signal, and seeds show training noise.
+:::
+
+::: decision
+choose: Equal tuning for baseline and variant
+over: Default settings for the baseline
+when: Running an ablation
+because: An untuned baseline makes any change look like a win.
+:::
+
+::: card
+1,000 questions, 62% accuracy. Standard error?
+[x] About 1.5 points
+[ ] About 0.1 points
+[ ] About 5 points
+[ ] Exactly 0
+---
+√(p(1 − p) ÷ n).
+:::
+
+::: card
+A model scores far above similar models on one benchmark. First check?
+[x] Contamination of the training data
+[ ] More seeds
+[ ] A bigger model
+[ ] Lower temperature
+---
+Then check the harness for leaks.
+:::
+
+::: card
+Why choose checkpoints on a validation split, not test?
+[x] Selecting on test overfits it, so the reported number is biased upward
+[ ] Test sets are too small
+[ ] It's faster
+[ ] Validation is harder
+---
+Report on test once, at the end.
+:::
+
+::: card
+A trick wins at 100M and loses at 1B. What does it suggest?
+[x] The gain doesn't survive scale
+[ ] It will win at 10B
+[ ] The 100M result is wrong
+[ ] Average them
+---
+Trust the trend toward the scale you'll train.
+:::
+
+::: deeper
+- [Adding error bars to evals (Anthropic)](https://www.anthropic.com/research/statistical-approach-to-model-evals)
+:::

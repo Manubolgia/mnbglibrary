@@ -1,0 +1,176 @@
+id: m-parallelism
+title: Distributed training, chosen by bottleneck
+track: mle
+minutes: 15
+summary: Data, tensor, pipeline and FSDP: what each splits, what it sends, and where it goes.
+goal: Say what each kind of parallelism splits and what it communicates
+goal: Lay out a large model on a real cluster
+goal: Estimate the cost of a data-parallel all-reduce
+
+::: brief
+You have 64 GPUs in 8 nodes: fast NVLink inside a node, a slower network between them. The model doesn't fit on one GPU.
+
+Each kind of parallelism splits something different, and pays for it in a different kind of communication.
+:::
+
+::: cold
+The model fits on one GPU and you have 8. Simplest speedup?
+[ ] Data parallel
+[ ] Tensor parallel
+[ ] Pipeline parallel
+[ ] FSDP
+---
+Data parallel: copy the model, split the batch, all-reduce the gradients. Reach for the others when the model or its state doesn't fit.
+:::
+
+::: read title="What each one splits"
+| | Splits | Sends |
+|---|---|---|
+| Data (DDP) | the batch | gradients, once per step |
+| FSDP / ZeRO-3 | batch and all state | weights per layer, gradients |
+| Tensor | each matmul | activations, every layer |
+| Pipeline | the layers | activations between stages |
+:::
+
+::: estimate answer=0.56 unit="seconds" tol=1.5
+Data parallel, 7B model, bf16 gradients. A ring all-reduce sends about **2×** the gradient size per GPU. At **50 GB/s** between nodes, how long per step?
+---
+14 GB × 2 ÷ 50 GB/s ≈ **0.56 s**. Overlapping it with the backward pass hides most of it. A bigger batch per step amortises the rest.
+:::
+
+::: choice title="Where tensor parallelism goes"
+Where should tensor parallelism run?
+[x] Within a node, over NVLink
+  -> It exchanges activations in every layer, forward and backward. It needs the fastest links.
+[~] Across two nodes, if the model is huge
+  -> Sometimes done, but slow. Pipeline across nodes is the usual choice.
+[ ] Across nodes
+  -> Every layer would wait on the slower network.
+[ ] Anywhere: it sends the least data
+  -> It sends the most often of all four.
+:::
+
+::: estimate answer=16 unit="% idle" tol=1.4
+A pipeline of **4 stages** with **16 micro-batches** (GPipe schedule). The idle "bubble" fraction is (p − 1) ÷ (m + p − 1). What is it?
+---
+3 ÷ 19 ≈ **16%** of the time idle. More micro-batches shrink it; interleaved schedules shrink it further.
+:::
+
+::: choice title="13B doesn't fit"
+13B with DDP on 8 × 80 GB GPUs needs 208 GB of state per GPU. Simplest change?
+[x] FSDP: shard weights, gradients and optimizer state
+  -> 26 GB of state per GPU, with no changes to the model code.
+[~] Tensor parallel 8-way within the node
+  -> Also works, but needs model changes and talks every layer.
+[ ] Gradient accumulation
+  -> Doesn't shrink the 208 GB of state.
+[ ] Keep Adam's state in bf16
+  -> 12 bytes per parameter is still 156 GB.
+:::
+
+::: reasons title="Just add GPUs?"
+1,024 GPUs, data parallel. What limits adding more?
+[x] Past the critical batch size, bigger batches stop saving steps
+  -> Doubling the batch no longer halves the steps.
+[x] Per-GPU batches get too small for efficient matmuls
+  -> Fixed global batch, more GPUs: less work each.
+[x] All-reduce time grows relative to compute
+  -> Less compute per GPU to hide the same communication behind.
+[x] More GPUs means more failures
+  -> Checkpointing and fast restarts start to matter.
+[!] Gradients get less accurate across more GPUs
+  -> The sum is exact.
+[!] DDP can't use more than one node
+  -> It runs across thousands.
+:::
+
+::: choice title="A 400B model" twist="400B parameters, 1,024 GPUs, 8 per node."
+Which layout?
+[x] Tensor parallel 8 in each node, pipeline across a few nodes, sharded data parallel over the rest
+  -> Each kind gets the link it needs. This layout is how the largest dense models train.
+[ ] FSDP alone over all 1,024
+  -> Gathering 400B parameters over the slow network every layer dominates the step.
+[ ] Pipeline with 128 stages
+  -> A huge bubble and very long latency per step.
+[ ] Tensor parallel across all 1,024
+  -> Every layer's activations over the network. Hopeless.
+:::
+
+::: flaw title="Review a cluster plan"
+256 GPUs, 32 nodes of 8. Tap the mistakes.
+[ ] 70B model; parallelism 16 × 4 × 4 = 256.
+[!] Tensor parallel 16, across two nodes.
+  -> Tensor parallel talks every layer. Keep it inside one node's NVLink: 8.
+[ ] Pipeline parallel 4, across nodes.
+[ ] Data parallel 4, with ZeRO-1.
+[!] Checkpoint once a day, to save storage.
+  -> One failure then loses up to a day on all 256 GPUs. Checkpoint hourly; async checkpointing makes it cheap.
+:::
+
+::: build
+**DDP on your laptop.** 30 minutes, CPU only.
+
+- `torchrun --nproc_per_node=2` with the `gloo` backend, a tiny model, DDP
+- After `backward()`, check gradients are identical on both ranks
+- Add a `DistributedSampler` and print which samples each rank sees
+- Remove it: what changes?
+:::
+
+::: decision
+choose: Data parallel
+over: Model parallelism
+when: The model and its training state fit on one GPU
+because: It's the simplest, and only sends gradients once per step.
+:::
+
+::: decision
+choose: Tensor parallel inside a node, pipeline across nodes
+over: Either one across the whole cluster
+when: The model doesn't fit on one node's worth of sharded state
+because: Tensor parallel needs NVLink; pipeline only sends activations between stages.
+:::
+
+::: card
+What does tensor parallelism communicate, and how often?
+[x] Activations, in every layer
+[ ] Gradients, once per step
+[ ] Weights, once per step
+[ ] Nothing during the forward pass
+---
+That's why it stays inside a node.
+:::
+
+::: card
+Pipeline with p stages and m micro-batches. Bubble fraction?
+[x] (p − 1) ÷ (m + p − 1)
+[ ] p ÷ m
+[ ] 1 ÷ p
+[ ] (m − 1) ÷ p
+---
+More micro-batches, smaller bubble.
+:::
+
+::: card
+Ring all-reduce: roughly how much does each GPU send?
+[x] About twice the gradient size
+[ ] The gradient size times the number of GPUs
+[ ] Half the gradient size
+[ ] Nothing, with NVLink
+---
+Independent of the number of GPUs, which is why it scales.
+:::
+
+::: card
+A model's training state doesn't fit with DDP. Simplest fix?
+[x] FSDP / ZeRO-3
+[ ] Gradient accumulation
+[ ] A bigger batch
+[ ] Pipeline with many stages
+---
+Shards weights, gradients and optimizer state.
+:::
+
+::: deeper
+- [How to scale your model (Google DeepMind)](https://jax-ml.github.io/scaling-book/)
+- [Megatron-LM paper (Shoeybi et al.)](https://arxiv.org/abs/1909.08053)
+:::

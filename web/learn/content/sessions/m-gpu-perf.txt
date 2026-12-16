@@ -1,0 +1,181 @@
+id: m-gpu-perf
+title: Compute-bound or memory-bound?
+track: mle
+minutes: 15
+summary: Arithmetic intensity, the roofline and MFU: find what's slow before optimising it.
+goal: Place an operation on the roofline from its FLOPs per byte
+goal: Explain why kernel fusion and FlashAttention help
+goal: Measure MFU and find the real bottleneck with a profiler
+
+::: brief
+Your training run reaches 25% of the GPU's peak FLOPs. A colleague proposes writing a faster attention kernel.
+
+Before you agree: which parts of the step are compute-bound, which wait on memory, and where does the time actually go?
+:::
+
+::: cold
+Which is usually slowest relative to its FLOPs?
+[ ] A large matrix multiply
+[ ] LayerNorm, GELU and other elementwise ops
+[ ] The attention matmuls
+[ ] The optimizer step
+---
+Elementwise ops and norms: a few FLOPs per byte, so they wait on memory. Large matmuls are the efficient part.
+:::
+
+::: read title="The roofline"
+**Arithmetic intensity** = FLOPs ÷ bytes moved to and from memory.
+
+An H100 does ~10¹⁵ FLOP/s and moves ~3.35 × 10¹² bytes/s. The **ridge** is their ratio: ~300 FLOPs per byte.
+
+Below the ridge, an op waits on memory. Above it, on compute.
+:::
+
+::: estimate answer=0.17 unit="FLOPs per byte" tol=1.5
+`y = a + b` on bf16 tensors: 1 FLOP per element, reading 2 values and writing 1, at 2 bytes each. Arithmetic intensity?
+---
+1 FLOP ÷ 6 bytes ≈ **0.17**, nearly 2,000× below the ridge. The GPU spends almost all its time moving memory.
+:::
+
+::: estimate answer=1365 unit="FLOPs per byte" tol=1.5
+A 4,096 × 4,096 matmul in bf16: 2n³ FLOPs, and 3n² values moved at 2 bytes each. Arithmetic intensity?
+---
+2n³ ÷ 6n² = n ÷ 3 ≈ **1,365**, well above the ridge: compute-bound. Big matmuls are where a GPU gets near its peak.
+:::
+
+::: choice title="Fusion"
+Bias-add, GELU and dropout run as three separate kernels. Why does fusing them help?
+[x] Each kernel reads and writes the whole tensor; fused, it's read once and written once
+  -> Memory-bound ops cost bytes, not FLOPs. Three passes over memory become one.
+[~] It removes kernel launch overhead
+  -> Matters for tiny tensors. For big ones, memory traffic dominates.
+[ ] It reduces the FLOPs
+  -> Same FLOPs. Fewer bytes.
+[ ] It makes the result more precise
+  -> Precision is unchanged, or close to it.
+:::
+
+::: choice title="FlashAttention"
+What does FlashAttention change?
+[x] It computes attention in tiles in on-chip SRAM, never writing the T × T matrix to HBM
+  -> Exact same result, far fewer bytes moved, and memory linear in T.
+[ ] It approximates attention with a low-rank matrix
+  -> That's other methods. FlashAttention is exact.
+[ ] It reduces the FLOPs
+  -> Same FLOPs, slightly more in backward. The saving is in bytes.
+[ ] It runs attention in fp8
+  -> Some versions support fp8. The core idea is IO-aware tiling.
+:::
+
+::: estimate answer=38 unit="% MFU" tol=1.3
+A 7B model trains at **9,000 tokens/s per GPU**. Training costs ~6N FLOPs per token. What fraction of a 10¹⁵ FLOP/s peak is that?
+---
+6 × 7·10⁹ × 9,000 ≈ 3.8·10¹⁴ FLOP/s: **~38%** model FLOPs utilisation. 40–50% is good for large dense training.
+:::
+
+::: reasons title="MFU is 25%"
+Which are good first moves?
+[x] Profile a few steps and read the timeline
+  -> Shows where time goes instead of guessing.
+[x] Check whether the GPU waits on the data loader
+  -> Gaps between steps are pure waste.
+[x] Check for communication not overlapped with compute
+  -> An exposed all-reduce stalls every GPU.
+[x] Check the micro-batch is big enough for efficient matmuls
+  -> Small matmuls sit below the ridge.
+[!] Write a custom attention kernel
+  -> Before profiling, you don't know attention is the problem.
+[!] Ask for faster GPUs
+  -> Faster GPUs wait on the same stall.
+:::
+
+::: choice title="The profiler says" twist="The GPU sits idle 30% of each step, waiting for the next batch."
+What do you change?
+[x] More loader workers, pinned memory and prefetching, or pre-tokenise the data
+  -> The GPU is starved. Feed it faster and the 30% comes back.
+[~] `torch.compile` the model
+  -> Speeds up GPU work. The GPU would still wait for input.
+[ ] A faster attention kernel
+  -> Speeds up the 70% that isn't the problem.
+[ ] A larger batch
+  -> Each step then waits for more data too.
+:::
+
+::: flaw title="Timing a forward pass" lang=python
+Two lines make this number meaningless.
+[ ] x = torch.randn(64, 4096, device="cuda")
+[!] t0 = time.perf_counter()
+  -> The first call includes one-off setup: allocation, autotuning, compilation. Warm up a few calls first.
+[ ] y = model(x)
+[!] t1 = time.perf_counter()
+  -> CUDA runs asynchronously: this times the launch, not the work. Call `torch.cuda.synchronize()` first.
+[ ] print(f"{(t1 - t0) * 1e3:.2f} ms")
+:::
+
+::: build
+**Find the ridge yourself.** 30 minutes, any GPU.
+
+- Time a bf16 matmul for n = 256 to 8,192, and an elementwise add on the same tensors
+- Warm up, and synchronize before reading the clock
+- Plot achieved TFLOP/s for the matmul and GB/s for the add
+- Where does the matmul stop being memory-bound? Compare with the spec's ridge
+:::
+
+::: decision
+choose: Profiling first
+over: Optimising the part you suspect
+when: Training or inference is slower than expected
+because: The bottleneck is often the data loader or communication, not the kernel you'd rewrite.
+:::
+
+::: decision
+choose: Fusing memory-bound ops
+over: Running them as separate kernels
+when: Chains of elementwise ops and norms
+because: They cost bytes, not FLOPs; fusing removes whole passes over memory.
+:::
+
+::: card
+What's arithmetic intensity?
+[x] FLOPs per byte moved to and from memory
+[ ] FLOPs per second
+[ ] Bytes per second
+[ ] Parameters per layer
+---
+Compare it with the GPU's ridge, ~300 for an H100.
+:::
+
+::: card
+Why is LayerNorm slow relative to its FLOPs?
+[x] It does few FLOPs per byte, so it waits on memory
+[ ] It has many parameters
+[ ] It runs on the CPU
+[ ] It uses fp32
+---
+Memory-bound ops are paid in bytes.
+:::
+
+::: card
+How do you time GPU code correctly in PyTorch?
+[x] Warm up, then synchronize before reading the clock
+[ ] Time the first call
+[ ] Use time.time() instead
+[ ] Run it on the CPU
+---
+CUDA calls return before the work finishes.
+:::
+
+::: card
+What does FlashAttention save?
+[x] Memory traffic: the T × T matrix never goes to HBM
+[ ] FLOPs
+[ ] Accuracy
+[ ] Parameters
+---
+Exact attention, computed in tiles on chip.
+:::
+
+::: deeper
+- [Making deep learning go brrrr from first principles (Horace He)](https://horace.io/brrr_intro.html)
+- [How to scale your model: rooflines (Google DeepMind)](https://jax-ml.github.io/scaling-book/roofline/)
+:::

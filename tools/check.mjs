@@ -127,11 +127,14 @@ function budgets(lesson, file) {
   const check = (step, where) => {
     const t = step.type;
     if (step.twist) over(`${where} twist`, words(step.twist), BUDGET.twist);
-    if (t === 'brief' || t === 'read') {
+    if (t === 'brief' || t === 'read' || t === 'build') {
       over(`${where} text`, words(step.body), BUDGET.body);
       for (const code of step.body.match(/```[\s\S]*?```/g) || []) {
         const n = code.split('\n').length - 2;
         if (n > BUDGET.codeLines) fail(`${file}: ${where} code is ${n} lines; keep it to ${BUDGET.codeLines}`);
+        code.split('\n').slice(1, -1).forEach((l, i) => {
+          if ([...l].length > 38) fail(`${file}: ${where} code line ${i + 1} is ${[...l].length} characters; keep it to 38 so it never wraps on a phone`);
+        });
       }
       const rows = step.body.split('\n').filter((l) => /^\s*\|/.test(l) && !/^\s*\|[\s:|-]+\|\s*$/.test(l)).length;
       if (rows > BUDGET.tableRows) fail(`${file}: ${where} table has ${rows} rows; keep it to ${BUDGET.tableRows}`);
@@ -193,10 +196,25 @@ for (const s of cur.sessions) {
   if (lesson.id !== s.id) fail(`${s.file}: id "${lesson.id}" doesn't match the curriculum's "${s.id}"`);
   if (lesson.track !== s.track) fail(`${s.file}: track "${lesson.track}" doesn't match the curriculum's "${s.track}"`);
 }
-const placed = cur.weeks.flatMap((w) => w.sessions);
 if (written === 0) fail('curriculum: no written lessons');
-for (const id of placed) if (!sessionIds.has(id)) fail(`curriculum: week lists unknown session "${id}"`);
-for (const id of sessionIds) if (placed.filter((p) => p === id).length !== 1) fail(`curriculum: "${id}" must appear in exactly one week`);
+// Paths: each is weeks over the shared sessions. A session appears at most
+// once per path, and in at least one path.
+if (!Array.isArray(cur.paths) || !cur.paths.length) fail('curriculum: needs "paths"');
+const onPath = new Set();
+for (const p of cur.paths || []) {
+  for (const k of ['id', 'name', 'short', 'weeks']) if (!p[k]) fail(`curriculum: path ${p.id || '?'} missing "${k}"`);
+  const seen = new Set();
+  (p.weeks || []).forEach((w, i) => {
+    if (w.n !== i + 1) fail(`curriculum: path ${p.id}: week ${i + 1} is numbered ${w.n}`);
+    for (const id of w.sessions) {
+      if (!sessionIds.has(id)) fail(`curriculum: path ${p.id} week ${w.n} lists unknown session "${id}"`);
+      if (seen.has(id)) fail(`curriculum: path ${p.id} lists "${id}" twice`);
+      seen.add(id);
+      onPath.add(id);
+    }
+  });
+}
+for (const id of sessionIds) if (!onPath.has(id)) fail(`curriculum: "${id}" isn't on any path`);
 for (const f of readdirSync(LEARN + 'content/sessions')) {
   if (!cur.sessions.some((s) => s.file === f)) fail(`content/sessions/${f} isn't listed in the curriculum`);
 }
@@ -206,4 +224,4 @@ if (problems.length) {
   process.exit(1);
 }
 console.log(`✓ ${games.length} games, ${tapes.length ? 'all tapes play' : 'tapes skipped'}, service worker shells complete`);
-console.log(`✓ Why Not That: ${cur.sessions.length} sessions mapped, ${written} written, all lessons parse`);
+console.log(`✓ Why Not That: ${cur.sessions.length} sessions on ${cur.paths.length} paths, ${written} written, all lessons parse`);

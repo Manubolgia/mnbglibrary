@@ -1,0 +1,190 @@
+id: m-attention-code
+title: Attention, line by line
+track: mle
+minutes: 15
+summary: Shapes, scaling, masks and numerics: the silent bugs in thirty lines of attention.
+goal: Track tensor shapes through multi-head attention
+goal: Explain the √d scaling and the stable softmax
+goal: Test hand-written attention so bugs can't hide
+
+::: brief
+ML coding rounds often ask for attention from a blank file. It's about thirty lines, and nearly every bug is silent: shapes line up, the loss goes down, and the model is quietly wrong.
+
+Four places to get right: the shapes, the scaling, the mask, and the softmax.
+:::
+
+::: cold
+Your attention code trains, but the loss plateaus above the reference. First suspect?
+[ ] The learning rate
+[ ] A reshape that mixes heads or positions
+[ ] Too few heads
+[ ] Not enough data
+---
+Check shapes before hyperparameters. A wrong reshape runs fine and silently mixes positions. A missing 1/√d is the next most common.
+:::
+
+::: read title="The shapes"
+```
+x       (B, T, C)
+q, k, v (B, H, T, D)   D = C / H
+scores  (B, H, T, T)   q @ kᵀ / √D
+out     (B, H, T, D)   softmax @ v
+merge   (B, T, C)      then w_o
+```
+
+Heads split the **channel** dimension, `C = H × D`. Time is never split.
+:::
+
+::: choice title="Splitting heads"
+`q` is `(B, T, C)`. Which gives `(B, H, T, D)` correctly?
+[x] `q.view(B, T, H, D).transpose(1, 2)`
+  -> Splits channels into heads, then moves heads in front of time. Each head gets its own D slice of every position.
+[ ] `q.view(B, H, T, D)`
+  -> Runs, but reinterprets memory: each "head" gets the channels of a block of consecutive positions. Silent and wrong.
+[ ] `q.view(B, T, H, D)`, attending over the last two dims
+  -> The scores become (B, T, H, H): attention across heads instead of across positions.
+[ ] `q.transpose(1, 2).view(B, H, T, D)`
+  -> Fails on a non-contiguous tensor. With `reshape` it would silently mix channels and time.
+---
+Split the channel dimension, then transpose. Check one head against a single-head version.
+:::
+
+::: estimate answer=11.3 unit="(standard deviation)" tol=1.5
+Entries of q and k are independent, mean 0, variance 1. With D = 128, what's the standard deviation of the dot product q · k?
+---
+Variances add: 128 terms of variance 1 give a standard deviation of **√128 ≈ 11.3**. Softmax over numbers that size is nearly one-hot and its gradients vanish. Dividing by √D brings it back to 1.
+:::
+
+::: choice title="A softmax by hand"
+You write `exp(s) / exp(s).sum(-1)` in fp32, with scores up to 100. What happens?
+[x] `exp` overflows to inf and you get NaN; subtract each row's max first
+  -> fp32 tops out near e^88.7. softmax(s − max) is mathematically identical and can't overflow.
+[ ] Fine: fp32 handles exp(100)
+  -> e^100 ≈ 2.7 × 10⁴³, beyond fp32's 3.4 × 10³⁸.
+[ ] Slightly imprecise, but usable
+  -> Not slightly: inf / inf is NaN, and NaN spreads to every later step.
+[ ] Only a problem in fp16
+  -> fp16 overflows past e^11, but fp32 fails too at these sizes.
+:::
+
+::: flaw title="Review multi-head attention" lang=python
+Two lines are wrong.
+[ ] def mha(x, w_qkv, w_o, H):
+[ ]     B, T, C = x.shape; D = C // H
+[ ]     q, k, v = (x @ w_qkv).split(C, dim=-1)
+[ ]     q = q.view(B, T, H, D).transpose(1, 2)
+[ ]     k = k.view(B, T, H, D).transpose(1, 2)
+[ ]     v = v.view(B, T, H, D).transpose(1, 2)
+[ ]     s = q @ k.transpose(-2, -1) / D ** 0.5
+[ ]     mask = torch.ones(T, T).triu(1).bool()
+[ ]     s = s.masked_fill(mask, float('-inf'))
+[!]     a = s.softmax(dim=-2)
+  -> Normalises over queries, not keys. Each row must sum to 1 over the keys it attends to: `dim=-1`.
+[!]     y = (a @ v).view(B, T, C)
+  -> (B, H, T, D) viewed as (B, T, C) mixes heads and positions. Transpose back first: `.transpose(1, 2).reshape(B, T, C)`.
+[ ]     return y @ w_o
+:::
+
+::: reasons title="Tests that catch it"
+Your attention runs. Which checks catch real bugs fast?
+[x] Match `F.scaled_dot_product_attention` on random input
+  -> A reference to 1e-5 catches scaling, mask and reshape bugs at once.
+[x] Change token 5; outputs 0–4 must not move
+  -> A direct test of causality. A wrong mask fails it immediately.
+[x] Every row of the attention weights sums to 1
+  -> Catches a softmax over the wrong dimension.
+[x] Overfit one small batch to near-zero loss
+  -> Catches gradients that don't flow.
+[!] Watch the loss fall on the full dataset
+  -> Buggy attention still lowers the loss. Too slow and too forgiving.
+[!] Print some outputs and check they look sensible
+  -> Plausible numbers prove nothing.
+---
+Bugs in model code rarely crash. **Compare against a reference and test the invariants**: causality, normalisation, overfitting.
+:::
+
+::: estimate answer=34 unit="GB" tol=1.5
+The scores tensor for B = 8, H = 32, T = 8,192 in bf16. How many GB, for one layer?
+---
+8 × 32 × 8,192² × 2 bytes ≈ **34 GB**, per layer, kept for backward. FlashAttention never stores it: it computes softmax in tiles in on-chip memory, so memory grows with T, not T².
+:::
+
+::: choice title="Make generation fast" twist="The interviewer: 'Now make your attention fast for generation, one token at a time.'"
+What do you change?
+[x] Cache k and v per layer; each step computes q, k, v for the new token only
+  -> The new query attends to all cached keys and values. Per-step work drops from O(T²) to O(T).
+[~] Cache k and v, but only the last 1,024 tokens
+  -> That's sliding-window attention: cheaper, but it changes the model unless it was trained that way.
+[ ] Cache the attention scores
+  -> Each new query needs new scores. Keys and values are what stay the same.
+[ ] Recompute everything each step, in bf16
+  -> Still O(T²) work per token, just in a smaller format.
+:::
+
+::: build
+**Causal multi-head attention, from a blank file.** 20 minutes.
+
+- Input `x` of shape `(B, T, C)`, `n_heads`, weights for qkv and output
+- Match `F.scaled_dot_product_attention(q, k, v, is_causal=True)` to 1e-5
+- Causality test: change token 5, outputs 0–4 stay the same
+- Then add a KV cache and check step-by-step decoding matches the full pass
+:::
+
+::: decision
+choose: Testing against a reference implementation
+over: Watching the loss fall
+when: Writing model code by hand
+because: Buggy attention still trains. Only a numerical comparison and invariant tests catch it.
+:::
+
+::: decision
+choose: softmax(s − row max)
+over: exp(s) / sum(exp(s))
+when: Any softmax you write yourself
+because: Mathematically identical, and it can't overflow.
+:::
+
+::: card
+Why divide attention scores by √D?
+[x] Dot products of D unit-variance terms have standard deviation √D
+[ ] To make the scores positive
+[ ] To save memory
+[ ] Because softmax needs inputs below 1
+---
+Unscaled, softmax saturates and gradients vanish.
+:::
+
+::: card
+Which tensor op splits heads correctly from (B, T, C)?
+[x] `view(B, T, H, D).transpose(1, 2)`
+[ ] `view(B, H, T, D)`
+[ ] `transpose(1, 2).view(B, H, T, D)`
+[ ] `view(B, T, D, H)`
+---
+Split channels, then move heads in front of time.
+:::
+
+::: card
+A quick test that your mask is causal?
+[x] Change a later token; earlier outputs must not change
+[ ] Check the loss decreases
+[ ] Check output shapes
+[ ] Print the mask
+---
+Causality is an invariant you can test directly.
+:::
+
+::: card
+Over which dimension does attention's softmax run?
+[x] The keys: the last dimension of (B, H, T, T)
+[ ] The queries
+[ ] The heads
+[ ] The batch
+---
+Each query's weights over keys must sum to 1.
+:::
+
+::: deeper
+- [Let's build GPT from scratch (Andrej Karpathy)](https://www.youtube.com/watch?v=kCc8FmEb-nY)
+- [FlashAttention paper](https://arxiv.org/abs/2205.14135)
+:::

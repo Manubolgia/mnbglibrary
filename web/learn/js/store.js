@@ -12,7 +12,7 @@ const blank = () => ({
   sessions: {}, // id -> { step, answers: {i: answer}, startedAt, doneAt, score }
   cards: {}, // cardId -> { box, due, right, wrong }
   days: [], // yyyy-mm-dd of each day something was studied
-  settings: { theme: 'dark', size: 'm', apiKey: '', effort: 'medium' },
+  settings: { theme: 'dark', size: 'm', apiKey: '', effort: 'medium', path: 'mle' },
 });
 
 let state = load();

@@ -17,6 +17,7 @@ const LABEL = {
   estimate: 'Estimate',
   order: 'Put in order',
   flaw: 'Spot the flaw',
+  build: 'At the keyboard',
 };
 
 // ---- scoring --------------------------------------------------------------
@@ -139,6 +140,9 @@ function context({ stage, panel, foot }, { step, ans, seed, save, next, color, t
     footer(label, enabled, onclick) {
       foot.replaceChildren(h('button', { class: 'primary wide', disabled: !enabled, onclick, style: `--c:${color}` }, label));
     },
+    footer2(second, onSecond, label, onclick) {
+      foot.replaceChildren(h('button', { class: 'ghost', onclick: onSecond }, second), h('button', { class: 'primary', onclick }, label));
+    },
     // The panel: a verdict line, then a short explanation.
     feedback(v, html, hint) {
       if (v && v.text.length > 14) hint = null; // keep the header to one line
@@ -217,7 +221,7 @@ export function play(root, lesson, { onExit, onNext, nextMeta }) {
         'div',
         { class: 'kicker' },
         h('span', {}, step.title || LABEL[step.type]),
-        h('span', {}, step.type === 'cold' ? 'not graded' : `${idx + 1}/${total}`),
+        h('span', {}, step.type === 'cold' || step.type === 'build' ? 'not graded' : `${idx + 1}/${total}`),
       ),
     );
     if (step.twist) ctx.put(h('div', { class: 'twist' }, h('b', {}, 'New constraint'), h('span', { html: inline(step.twist) })));
@@ -316,6 +320,21 @@ const RENDER = {
     ctx.ans.seen = true;
     ctx.put(mdEl(ctx.step.body));
     ctx.footer('Continue', true, ctx.next);
+  },
+
+  // A coding exercise to do away from the phone, at a keyboard, without AI
+  // help. Not graded; the recap counts the ones still to do.
+  build(ctx) {
+    const { step, ans } = ctx;
+    ctx.put(h('div', { class: 'build' }, mdEl(step.body)));
+    ctx.put(h('p', { class: 'hint low' }, ans.built ? 'Marked as built.' : 'Blank file, no autocomplete, no AI. Then come back and mark it.'));
+    const mark = (built) => () => {
+      ans.built = built;
+      ans.seen = true;
+      ctx.save();
+      ctx.next();
+    };
+    ctx.footer2(ans.built ? 'Not yet' : 'Later', mark(false), 'Built it', mark(true));
   },
 
   cold(ctx) {
@@ -656,8 +675,10 @@ function recap({ stage, foot }, lesson, { onExit, onNext, nextMeta }) {
       ),
     );
   });
+  const toBuild = lesson.steps.filter((s, i) => s.type === 'build' && !rec.answers[i]?.built).length;
   const gains = [
     lesson.decisions.length ? `+${lesson.decisions.length} in your Book` : '',
+    toBuild ? `${toBuild} keyboard exercise${toBuild > 1 ? 's' : ''} to do` : '',
     lesson.cards.length ? `${lesson.cards.length} review cards from tomorrow` : '',
   ].filter(Boolean);
   if (gains.length) put(h('p', { class: 'gains' }, gains.join(' · ')));

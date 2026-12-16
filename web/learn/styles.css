@@ -487,6 +487,13 @@ td:first-child { color: var(--muted); }
 .line.inspect { outline: 2px solid var(--text); outline-offset: -2px; }
 
 .hint.low { margin-top: auto !important; text-align: center; }
+.build {
+  padding: 0.8em 1em;
+  border-radius: 1em;
+  background: var(--card);
+  border: 1px dashed var(--accent);
+}
+.build .prose ul { margin-bottom: 0; }
 
 /* The feedback panel: under the question, above the button. */
 .panel {

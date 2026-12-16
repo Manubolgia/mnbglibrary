@@ -176,9 +176,14 @@ for (const vp of VIEWPORTS) {
   await page.locator('.stage .option').first().click();
   await page.locator('.playfoot .primary').click();
   await measure('review card answered');
-  for (let w = 1; w <= cur.weeks.length; w++) {
-    await show('#/map', `sessionStorage.setItem('mapWeek', ${w});`);
-    await measure(`map week ${w}`);
+  for (const p of cur.paths)
+    for (let w = 1; w <= p.weeks.length; w++) {
+      await show('#/map', `store.setSetting('path', '${p.id}'); sessionStorage.setItem('mapWeek', ${w});`);
+      await measure(`map ${p.id} week ${w}`);
+    }
+  for (const p of cur.paths) {
+    await show('#/today', `store.setSetting('path', '${p.id}');`);
+    await measure(`today ${p.id}`);
   }
   await show('#/book');
   await measure('book');

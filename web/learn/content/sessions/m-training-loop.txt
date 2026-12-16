@@ -1,0 +1,197 @@
+id: m-training-loop
+title: A training loop that's actually correct
+track: mle
+minutes: 15
+summary: Gradients, label shifts, padding and accumulation: the loop bugs that cost a week of GPU time.
+goal: Spot the silent bugs in a PyTorch training loop
+goal: Get next-token labels and padding right
+goal: Accumulate gradients and use many GPUs without changing the maths
+
+::: brief
+A training loop runs, the loss falls, and the model is still wrong. Training bugs rarely crash. They burn GPU time first.
+
+The usual suspects fit in fifteen lines: gradients, labels, padding, eval mode, accumulation, and data across GPUs.
+:::
+
+::: cold
+A small language model's loss drops to near zero within minutes, far below published numbers. First suspect?
+[ ] The model is unusually good
+[ ] The model can see the token it's predicting
+[ ] The learning rate is too low
+[ ] The dataset is too small
+---
+Too good is a bug. Near-zero LM loss almost always means a leak: labels not shifted by one, or a missing causal mask.
+:::
+
+::: flaw title="The core loop" lang=python
+One line is in the wrong place.
+[ ] model.train()
+[ ] for x, y in loader:
+[ ]     logits = model(x)
+[ ]     loss = F.cross_entropy(
+[ ]         logits.view(-1, V), y.view(-1))
+[ ]     loss.backward()
+[!]     opt.zero_grad()
+  -> Clears the gradients right after computing them, so `opt.step()` applies nothing. Zero before `backward()`, or after `step()`.
+[ ]     opt.step()
+[ ]     sched.step()
+---
+The loss still wiggles from data noise, so it can take a while to notice.
+:::
+
+::: read title="Next-token labels"
+```
+tokens  = [The, cat, sat, on, mat]
+inputs = tokens[:-1]  # The cat sat on
+labels = tokens[1:]   # cat sat on mat
+```
+
+Position *i* predicts token *i* + 1. Many libraries shift inside the model when you pass `labels`: give those unshifted labels, or you shift twice.
+:::
+
+::: choice title="Padding"
+Batches are padded to the longest sequence, and the loss averages over every position. What happens?
+[x] Pad positions are targets too; mask them with `ignore_index` in the loss
+  -> The model learns to predict padding, and short sequences count less. Set pad labels to -100.
+[ ] Nothing: pad tokens are zeros
+  -> A pad token is a real target unless the loss ignores it.
+[ ] The attention mask already handles it
+  -> The attention mask stops tokens attending to pads. It doesn't remove pads from the loss.
+[ ] Only the reported loss is off
+  -> The gradient also pushes toward predicting pad.
+:::
+
+::: choice title="The eval loop"
+Validation loss jumps around between runs, and memory spikes during eval. What's missing?
+[x] `model.eval()` and `torch.no_grad()`
+  -> eval() turns off dropout, so scores are deterministic. no_grad() stops building the graph, which is the memory spike.
+[~] Just `torch.no_grad()`
+  -> Fixes the memory. Dropout stays on, so the scores stay noisy.
+[ ] A smaller eval batch
+  -> Treats the memory symptom. Dropout is still on.
+[ ] `opt.zero_grad()` before eval
+  -> Eval doesn't touch the optimizer. Gradients are the wrong suspect.
+---
+After eval, call `model.train()` again, or the next training steps run without dropout.
+:::
+
+::: reasons title="Overfit one batch first"
+Before a long run, you train on a single batch of 8 examples. What can that catch?
+[x] A stray `.detach()` that blocks gradients
+  -> The loss stalls well above zero.
+[x] An optimizer step that never happens
+  -> The loss barely moves.
+[x] A learning rate off by 100×
+  -> It diverges or crawls.
+[x] A loss wired to the wrong outputs
+  -> The model can't drive it to zero.
+[!] Whether the model will generalise
+  -> One batch says nothing about generalisation.
+[!] A data loader that repeats data across epochs
+  -> One batch never exercises the loader.
+---
+If a model can't memorise 8 examples, something in the plumbing is broken. It takes a minute and saves days.
+:::
+
+::: estimate answer=4 unit="micro-steps" tol=1.3
+You want **~1M tokens** per optimizer step. Each of 8 GPUs fits 8 sequences of 4,096 tokens. How many accumulation steps?
+---
+8 × 4,096 × 8 ≈ 262k tokens per micro-step, so **4** micro-steps per optimizer step. Divide each micro-batch's loss by 4, or the gradient is 4× too big.
+:::
+
+::: flaw title="Gradient accumulation" lang=python
+Two bugs.
+[ ] for i, (x, y) in enumerate(loader):
+[!]     loss = loss_fn(model(x), y)
+  -> Not divided by `accum`, so gradients sum to `accum` times the batch gradient. Use `loss / accum`.
+[ ]     loss.backward()
+[!]     if i % accum == 0:
+  -> True at i = 0, so the first step uses one micro-batch. Use `(i + 1) % accum == 0`.
+[ ]         opt.step()
+[ ]         opt.zero_grad()
+:::
+
+::: choice title="Eight GPUs" twist="You move to 8 GPUs with DDP. Each process builds its loader with `shuffle=True` and the same seed."
+What happens?
+[x] All 8 GPUs train on the same batches: 8× the compute for 1× the data
+  -> Use a `DistributedSampler` so each rank gets its own shard, and call `set_epoch` each epoch.
+[ ] DDP splits the batches automatically
+  -> DDP syncs gradients. Splitting the data is the sampler's job.
+[ ] Each GPU sees different data, since they shuffle
+  -> Same seed, same order. They see identical batches.
+[ ] Training crashes on duplicate data
+  -> Nothing crashes. It just wastes 7 GPUs.
+:::
+
+::: build
+**A GPT training loop that you then break.** 45 minutes.
+
+- Character-level GPT on a text file, shifted labels, AdamW, warmup then cosine decay, gradient clipping
+- Eval every N steps under `eval()` and `no_grad()`
+- Then break it three ways and note what each does to the loss: no `zero_grad`, unshifted labels, no causal mask
+:::
+
+::: decision
+choose: Overfitting one batch before a long run
+over: Starting the full run and watching
+when: Any new model, loss or training loop
+because: Broken plumbing shows in a minute instead of after a day.
+:::
+
+::: decision
+choose: Pad labels set to ignore_index
+over: Averaging the loss over every position
+when: Batches are padded
+because: Otherwise the model learns to predict padding.
+:::
+
+::: decision
+choose: DistributedSampler with set_epoch
+over: Each rank shuffling its own loader
+when: Data-parallel training
+because: Each GPU needs a different shard, reshuffled every epoch.
+:::
+
+::: card
+A language model's loss goes to near zero in minutes. Likely cause?
+[x] It can see the token it predicts: labels not shifted, or no causal mask
+[ ] A great architecture
+[ ] A low learning rate
+[ ] Too much data
+---
+Too good is a bug.
+:::
+
+::: card
+What do `model.eval()` and `torch.no_grad()` each do?
+[x] eval() turns off dropout; no_grad() stops building the autograd graph
+[ ] Both turn off dropout
+[ ] eval() saves memory; no_grad() turns off dropout
+[ ] Both are needed only for speed
+---
+Use both for evaluation, then call `model.train()` again.
+:::
+
+::: card
+With gradient accumulation over k micro-batches, what must you do to the loss?
+[x] Divide each micro-batch's loss by k
+[ ] Multiply it by k
+[ ] Nothing
+[ ] Detach it
+---
+Otherwise gradients are k times too large.
+:::
+
+::: card
+DDP on 8 GPUs, every loader shuffled with the same seed. Result?
+[x] All GPUs see the same data
+[ ] DDP splits the data automatically
+[ ] It crashes
+[ ] Each GPU sees different data
+---
+Use a DistributedSampler.
+:::
+
+::: deeper
+- [A recipe for training neural networks (Andrej Karpathy)](https://karpathy.github.io/2019/04/25/recipe/)
+:::

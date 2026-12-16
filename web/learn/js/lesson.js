@@ -19,7 +19,7 @@ const ITEM = /^\[(x| |~|!|o|\d+)\] ?(.*)$/;
 const ITEMS = new Set(['choice', 'cold', 'reasons', 'order', 'flaw', 'card']);
 const SPLIT = new Set([...ITEMS, 'estimate']);
 const KINDS = { x: 'key', ' ': 'wrong', '~': 'fine', '!': 'trap', o: 'off' };
-export const STEP_TYPES = ['brief', 'read', 'cold', 'choice', 'reasons', 'estimate', 'order', 'flaw'];
+export const STEP_TYPES = ['brief', 'read', 'cold', 'choice', 'reasons', 'estimate', 'order', 'flaw', 'build'];
 const EXTRA = ['decision', 'card', 'deeper', 'doc'];
 
 function attrs(s) {

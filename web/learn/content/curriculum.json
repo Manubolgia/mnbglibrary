@@ -22,6 +22,13 @@
    "blurb": "From BERT and vanilla attention to how today's models are built and trained."
   },
   {
+   "id": "mle",
+   "name": "ML engineering",
+   "short": "MLE",
+   "color": "#6fcbe6",
+   "blurb": "Training and running models yourself: attention by hand, memory, numerics, GPUs, parallelism, experiments and post-training."
+  },
+  {
    "id": "infer",
    "name": "Inference and serving",
    "short": "Serve",
@@ -65,161 +72,277 @@
   }
  ],
  "capstone": "One system, built across the weeks: **Ask the Docs**, an assistant that answers staff questions from internal documents with citations, then learns to act. Each stage follows the lessons it needs and adds a section to a design doc.",
- "weeks": [
+ "paths": [
   {
-   "n": 1,
-   "title": "How to think about it",
-   "sessions": [
-    "o-decision-loop",
-    "o-estimation",
-    "a-hashing",
-    "p-prompts-as-specs",
-    "l-decoder-only"
+   "id": "mle",
+   "name": "ML engineer",
+   "short": "ML eng",
+   "blurb": "Research and ML engineering: building, training and debugging models yourself.",
+   "weeks": [
+    {
+     "n": 1,
+     "title": "How models compute",
+     "sessions": [
+      "m-attention-code",
+      "m-training-loop",
+      "o-estimation",
+      "l-decoder-only",
+      "a-hashing"
+     ]
+    },
+    {
+     "n": 2,
+     "title": "Memory and numbers",
+     "sessions": [
+      "m-training-memory",
+      "m-numerics",
+      "l-kv-cache",
+      "l-tokenization",
+      "a-two-pointers"
+     ]
+    },
+    {
+     "n": 3,
+     "title": "Making GPUs busy",
+     "sessions": [
+      "m-gpu-perf",
+      "i-prefill-decode",
+      "l-efficient-attention",
+      "i-batching",
+      "a-sliding-window"
+     ]
+    },
+    {
+     "n": 4,
+     "title": "Training at scale",
+     "sessions": [
+      "m-parallelism",
+      "l-scaling",
+      "l-moe",
+      "l-norms",
+      "a-heaps"
+     ]
+    },
+    {
+     "n": 5,
+     "title": "Experiments and evals",
+     "sessions": [
+      "m-experiments",
+      "p-evals-golden",
+      "p-llm-judge",
+      "l-positions",
+      "a-binary-search"
+     ]
+    },
+    {
+     "n": 6,
+     "title": "Post-training",
+     "sessions": [
+      "m-post-training",
+      "s-reward-hacking",
+      "s-constitutional",
+      "i-decoding",
+      "a-graphs"
+     ]
+    },
+    {
+     "n": 7,
+     "title": "Inference",
+     "sessions": [
+      "i-quantization",
+      "i-speculative",
+      "i-cost",
+      "a-dp-state",
+      "a-stacks"
+     ]
+    },
+    {
+     "n": 8,
+     "title": "Safety research",
+     "sessions": [
+      "s-interp",
+      "s-red-team",
+      "s-scaling-policy",
+      "a-concurrency",
+      "a-kv-store"
+     ]
+    },
+    {
+     "n": 9,
+     "title": "Interview ready",
+     "sessions": [
+      "o-decision-loop",
+      "v-think-aloud",
+      "v-ml-mock",
+      "v-stories",
+      "v-mock-day",
+      "a-structures"
+     ]
+    }
    ]
   },
   {
-   "n": 2,
-   "title": "Foundations under load",
-   "sessions": [
-    "y-design-method",
-    "a-two-pointers",
-    "l-kv-cache",
-    "p-rag-when",
-    "c-1-requirements"
-   ]
-  },
-  {
-   "n": 3,
-   "title": "Retrieval and memory",
-   "sessions": [
-    "i-prefill-decode",
-    "a-sliding-window",
-    "p-chunking",
-    "y-storage",
-    "l-tokenization"
-   ]
-  },
-  {
-   "n": 4,
-   "title": "Search that works",
-   "sessions": [
-    "p-retrieval",
-    "a-binary-search",
-    "y-compute",
-    "c-2-ingestion",
-    "i-batching"
-   ]
-  },
-  {
-   "n": 5,
-   "title": "Grounded answers",
-   "sessions": [
-    "p-grounding",
-    "a-stacks",
-    "l-positions",
-    "y-async",
-    "c-3-retrieval"
-   ]
-  },
-  {
-   "n": 6,
-   "title": "Measuring quality",
-   "sessions": [
-    "p-evals-golden",
-    "a-heaps",
-    "l-efficient-attention",
-    "p-llm-judge",
-    "c-4-generation"
-   ]
-  },
-  {
-   "n": 7,
-   "title": "Tools and agents",
-   "sessions": [
-    "p-tools",
-    "a-graphs",
-    "p-agents-loop",
-    "y-caching",
-    "c-5-evals"
-   ]
-  },
-  {
-   "n": 8,
-   "title": "Agents in production",
-   "sessions": [
-    "p-context",
-    "a-topo",
-    "p-agent-reliability",
-    "i-quantization",
-    "p-injection"
-   ]
-  },
-  {
-   "n": 9,
-   "title": "Scale",
-   "sessions": [
-    "y-scaling-data",
-    "a-dp-state",
-    "l-norms",
-    "c-6-agent",
-    "y-rate-limits"
-   ]
-  },
-  {
-   "n": 10,
-   "title": "Serving economics",
-   "sessions": [
-    "i-speculative",
-    "a-greedy",
-    "i-decoding",
-    "i-cost",
-    "c-7-serving"
-   ]
-  },
-  {
-   "n": 11,
-   "title": "Training at scale",
-   "sessions": [
-    "l-moe",
-    "a-structures",
-    "l-scaling",
-    "l-parallelism",
-    "y-network-iam"
-   ]
-  },
-  {
-   "n": 12,
-   "title": "Alignment",
-   "sessions": [
-    "l-post-training",
-    "s-reward-hacking",
-    "s-constitutional",
-    "a-kv-store",
-    "y-observability"
-   ]
-  },
-  {
-   "n": 13,
-   "title": "Safety and shipping",
-   "sessions": [
-    "s-red-team",
-    "s-interp",
-    "a-concurrency",
-    "y-cost",
-    "c-8-launch"
-   ]
-  },
-  {
-   "n": 14,
-   "title": "Interview ready",
-   "sessions": [
-    "s-scaling-policy",
-    "s-misuse",
-    "v-think-aloud",
-    "v-design-mock",
-    "v-ml-mock",
-    "v-stories",
-    "v-mock-day"
+   "id": "applied",
+   "name": "Applied AI engineer",
+   "short": "Applied",
+   "blurb": "Forward deployed and applied work: LLM products, RAG, agents and cloud systems.",
+   "weeks": [
+    {
+     "n": 1,
+     "title": "How to think about it",
+     "sessions": [
+      "o-decision-loop",
+      "o-estimation",
+      "a-hashing",
+      "p-prompts-as-specs",
+      "l-decoder-only"
+     ]
+    },
+    {
+     "n": 2,
+     "title": "Foundations under load",
+     "sessions": [
+      "y-design-method",
+      "a-two-pointers",
+      "l-kv-cache",
+      "p-rag-when",
+      "c-1-requirements"
+     ]
+    },
+    {
+     "n": 3,
+     "title": "Retrieval and memory",
+     "sessions": [
+      "i-prefill-decode",
+      "a-sliding-window",
+      "p-chunking",
+      "y-storage",
+      "l-tokenization"
+     ]
+    },
+    {
+     "n": 4,
+     "title": "Search that works",
+     "sessions": [
+      "p-retrieval",
+      "a-binary-search",
+      "y-compute",
+      "c-2-ingestion",
+      "i-batching"
+     ]
+    },
+    {
+     "n": 5,
+     "title": "Grounded answers",
+     "sessions": [
+      "p-grounding",
+      "a-stacks",
+      "l-positions",
+      "y-async",
+      "c-3-retrieval"
+     ]
+    },
+    {
+     "n": 6,
+     "title": "Measuring quality",
+     "sessions": [
+      "p-evals-golden",
+      "a-heaps",
+      "l-efficient-attention",
+      "p-llm-judge",
+      "c-4-generation"
+     ]
+    },
+    {
+     "n": 7,
+     "title": "Tools and agents",
+     "sessions": [
+      "p-tools",
+      "a-graphs",
+      "p-agents-loop",
+      "y-caching",
+      "c-5-evals"
+     ]
+    },
+    {
+     "n": 8,
+     "title": "Agents in production",
+     "sessions": [
+      "p-context",
+      "a-topo",
+      "p-agent-reliability",
+      "i-quantization",
+      "p-injection"
+     ]
+    },
+    {
+     "n": 9,
+     "title": "Scale",
+     "sessions": [
+      "y-scaling-data",
+      "a-dp-state",
+      "l-norms",
+      "c-6-agent",
+      "y-rate-limits"
+     ]
+    },
+    {
+     "n": 10,
+     "title": "Serving economics",
+     "sessions": [
+      "i-speculative",
+      "a-greedy",
+      "i-decoding",
+      "i-cost",
+      "c-7-serving"
+     ]
+    },
+    {
+     "n": 11,
+     "title": "Training at scale",
+     "sessions": [
+      "l-moe",
+      "a-structures",
+      "l-scaling",
+      "m-parallelism",
+      "y-network-iam"
+     ]
+    },
+    {
+     "n": 12,
+     "title": "Alignment",
+     "sessions": [
+      "m-post-training",
+      "s-reward-hacking",
+      "s-constitutional",
+      "a-kv-store",
+      "y-observability"
+     ]
+    },
+    {
+     "n": 13,
+     "title": "Safety and shipping",
+     "sessions": [
+      "s-red-team",
+      "s-interp",
+      "a-concurrency",
+      "y-cost",
+      "c-8-launch"
+     ]
+    },
+    {
+     "n": 14,
+     "title": "Interview ready",
+     "sessions": [
+      "s-scaling-policy",
+      "s-misuse",
+      "v-think-aloud",
+      "v-design-mock",
+      "v-ml-mock",
+      "v-stories",
+      "v-mock-day"
+     ]
+    }
    ]
   }
  ],
@@ -601,25 +724,11 @@
    "summary": "6ND, Chinchilla, and spending a fixed compute budget well."
   },
   {
-   "id": "l-parallelism",
-   "track": "llm",
-   "title": "Distributed training",
-   "minutes": 15,
-   "summary": "Data, tensor and pipeline parallelism, FSDP and ZeRO: chosen by bottleneck."
-  },
-  {
    "id": "y-network-iam",
    "track": "systems",
    "title": "Networks, IAM and secrets",
    "minutes": 15,
    "summary": "VPCs, least privilege and keeping keys out of code."
-  },
-  {
-   "id": "l-post-training",
-   "track": "llm",
-   "title": "Post-training: SFT, RLHF, DPO and beyond",
-   "minutes": 15,
-   "summary": "Turning a base model into an assistant, and reasoning models trained with RL."
   },
   {
    "id": "s-reward-hacking",
@@ -732,6 +841,70 @@
    "title": "Mock day",
    "minutes": 15,
    "summary": "A timed mixed round to finish."
+  },
+  {
+   "id": "m-attention-code",
+   "track": "mle",
+   "title": "Attention, line by line",
+   "minutes": 15,
+   "summary": "Shapes, scaling, masks and numerics: the silent bugs in thirty lines of attention.",
+   "file": "m-attention-code.txt"
+  },
+  {
+   "id": "m-training-loop",
+   "track": "mle",
+   "title": "A training loop that's actually correct",
+   "minutes": 15,
+   "summary": "Gradients, label shifts, padding and accumulation: the loop bugs that cost a week of GPU time.",
+   "file": "m-training-loop.txt"
+  },
+  {
+   "id": "m-training-memory",
+   "track": "mle",
+   "title": "Where training memory goes",
+   "minutes": 15,
+   "summary": "Weights, gradients, Adam and activations: why a 7B model won't train on one 80 GB GPU.",
+   "file": "m-training-memory.txt"
+  },
+  {
+   "id": "m-numerics",
+   "track": "mle",
+   "title": "Loss spikes and number formats",
+   "minutes": 15,
+   "summary": "fp16, bf16 and fp8, why runs diverge, and what to check first.",
+   "file": "m-numerics.txt"
+  },
+  {
+   "id": "m-gpu-perf",
+   "track": "mle",
+   "title": "Compute-bound or memory-bound?",
+   "minutes": 15,
+   "summary": "Arithmetic intensity, the roofline and MFU: find what's slow before optimising it.",
+   "file": "m-gpu-perf.txt"
+  },
+  {
+   "id": "m-parallelism",
+   "track": "mle",
+   "title": "Distributed training, chosen by bottleneck",
+   "minutes": 15,
+   "summary": "Data, tensor, pipeline and FSDP: what each splits, what it sends, and where it goes.",
+   "file": "m-parallelism.txt"
+  },
+  {
+   "id": "m-experiments",
+   "track": "mle",
+   "title": "Experiments you can trust",
+   "minutes": 15,
+   "summary": "Seed noise, ablations and contamination: knowing whether a change really helped.",
+   "file": "m-experiments.txt"
+  },
+  {
+   "id": "m-post-training",
+   "track": "mle",
+   "title": "Post-training: SFT, preferences, RL",
+   "minutes": 15,
+   "summary": "From base model to assistant: SFT, reward models, RLHF or DPO, and RL on checkable answers.",
+   "file": "m-post-training.txt"
   }
  ]
 }

@@ -47,13 +47,21 @@ export function shuffled(list, seed) {
 let curriculum = null;
 const lessons = new Map();
 
-export async function loadCurriculum() {
-  if (curriculum) return curriculum;
-  const res = await fetch('./content/curriculum.json');
-  curriculum = await res.json();
-  curriculum.byId = Object.fromEntries(curriculum.sessions.map((s) => [s.id, s]));
-  curriculum.trackById = Object.fromEntries(curriculum.tracks.map((t) => [t.id, t]));
-  curriculum.path = curriculum.weeks.flatMap((w) => w.sessions.map((id) => ({ id, week: w.n })));
+// The curriculum has several paths (ML engineer, applied AI engineer), each
+// a list of weeks over the shared sessions. weeks and path follow the one
+// asked for.
+export async function loadCurriculum(pathId) {
+  if (!curriculum) {
+    const res = await fetch('./content/curriculum.json');
+    curriculum = await res.json();
+    curriculum.byId = Object.fromEntries(curriculum.sessions.map((s) => [s.id, s]));
+    curriculum.trackById = Object.fromEntries(curriculum.tracks.map((t) => [t.id, t]));
+  }
+  const p = curriculum.paths.find((x) => x.id === pathId) || curriculum.paths[0];
+  curriculum.current = p;
+  curriculum.weeks = p.weeks;
+  curriculum.path = p.weeks.flatMap((w) => w.sessions.map((id) => ({ id, week: w.n })));
+  curriculum.inPath = curriculum.path.map((x) => curriculum.byId[x.id]);
   return curriculum;
 }
 

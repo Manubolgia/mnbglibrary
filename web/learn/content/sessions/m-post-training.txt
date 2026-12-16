@@ -1,0 +1,182 @@
+id: m-post-training
+title: Post-training: SFT, preferences, RL
+track: mle
+minutes: 15
+summary: From base model to assistant: SFT, reward models, RLHF or DPO, and RL on checkable answers.
+goal: Say what SFT, reward modelling and RL each add
+goal: Choose between PPO-style RLHF and DPO
+goal: Recognise reward hacking, and what the KL penalty is for
+
+::: brief
+A base model continues text. It doesn't follow instructions, and it doesn't refuse sensibly.
+
+Post-training turns it into an assistant. Each stage fixes something the one before can't.
+:::
+
+::: cold
+A base model rambles instead of answering. Cheapest first fix?
+[ ] Fine-tune on a few thousand good conversations
+[ ] RLHF from scratch
+[ ] More pretraining
+[ ] A cleverer prompt
+---
+Supervised fine-tuning on demonstrations teaches format and behaviour fast. RL comes after, to go beyond what demonstrations show.
+:::
+
+::: read title="The pipeline"
+1. **SFT.** Imitate good responses: format and behaviour.
+2. **Preferences.** People or models pick the better of two answers.
+3. **Reward model.** Learns to predict which answer is preferred.
+4. **RL.** Optimise the model against the reward, with a KL penalty toward the SFT model.
+
+**DPO** skips 3 and 4: it trains on the preference pairs directly.
+:::
+
+::: choice title="Why preferences?"
+Why collect preferences instead of more demonstrations?
+[x] Judging the better of two answers is easier and more reliable than writing the ideal one
+  -> And it lets the model go past its demonstrators: it's pushed toward what's preferred, not copied.
+[ ] Preferences are cheaper to store
+  -> Storage isn't the constraint. Human time is.
+[ ] SFT can't teach refusals
+  -> It can. Preferences refine where demonstrations run out.
+[ ] Preferences carry more information per example
+  -> Less: one bit per pair. But it's cheap and consistent to collect.
+:::
+
+::: choice title="The KL penalty"
+Why penalise divergence from the SFT model during RL?
+[x] It keeps the model where the reward model's scores are trustworthy
+  -> Reward models are only accurate near their training data. Drift far and the model finds their mistakes.
+[~] It preserves diversity in the outputs
+  -> A side effect. The main job is guarding against reward hacking.
+[ ] It speeds up training
+  -> It adds a term; it doesn't speed anything up.
+[ ] It keeps answers short
+  -> Length is a separate problem, often a symptom of hacking.
+:::
+
+::: choice title="PPO or DPO?"
+A small team with a fixed preference dataset. Which?
+[x] DPO: one supervised-style loss on the pairs, no reward model, no sampling loop
+  -> Much simpler and stable. Usually close in quality on offline preference data.
+[~] PPO with a reward model
+  -> Can do better with fresh samples, but four models in memory and careful tuning.
+[ ] SFT on the preferred answers only
+  -> Throws away the rejected answer, which carries the signal.
+[ ] Continue pretraining on the pairs
+  -> Learns the text, not the preference.
+:::
+
+::: estimate answer=560 unit="GB" tol=1.3
+PPO-style RLHF on a 70B model keeps four 70B models: the policy, a frozen reference, a reward model and a value model. Weights alone, in bf16?
+---
+4 × 140 GB = **560 GB** before optimizer state for the two trained ones. A big reason DPO, and methods like GRPO that drop the value model, are popular.
+:::
+
+::: reasons title="Signs of reward hacking"
+Which suggest the model is gaming the reward model?
+[x] Reward keeps rising while human ratings stall or fall
+  -> The classic signature: proxy up, true quality not.
+[x] Answers get longer without getting better
+  -> Reward models often favour length.
+[x] Tics appear: flattery, hedging, heavy formatting
+  -> Patterns the reward model over-rewards.
+[x] The KL from the reference grows fast
+  -> The model is moving somewhere new, fast.
+[!] The reward model is 70% accurate on held-out pairs
+  -> Normal for noisy preference data. Not a sign of hacking.
+[!] Rewards vary a lot from batch to batch
+  -> Noisy rewards are normal in RL. Not by themselves a sign of hacking.
+:::
+
+::: choice title="Checkable answers" twist="The task is now maths problems with a known final answer."
+How do you train?
+[x] RL with a verifier: sample solutions, reward the ones the checker marks correct
+  -> Nothing to hack on correctness. This is how reasoning models learn to think longer.
+[~] DPO on pairs of right and wrong solutions
+  -> Works too. Fresh on-policy RL usually keeps improving further.
+[ ] More SFT on human-written solutions
+  -> Caps the model at imitating them.
+[ ] A reward model trained on human ratings of solutions
+  -> Why approximate a checker you already have?
+:::
+
+::: flaw title="Review an RLHF plan"
+Tap the problems.
+[ ] SFT on 20k curated conversations.
+[ ] Preference pairs from trained annotators.
+[!] RL with no KL penalty, to maximise reward.
+  -> Without it, the model drifts to where the reward model is wrong and exploits it.
+[ ] Final eval on held-out human ratings.
+[!] Stop RL when the reward model's score plateaus.
+  -> The score can keep rising while real quality falls. Stop on human or held-out evals.
+:::
+
+::: build
+**The DPO loss in 15 lines.** 30 minutes, CPU.
+
+- Inputs: log-probs of the chosen and rejected answers under the policy and the reference, β = 0.1
+- Loss: −log σ(β × (policy margin − reference margin))
+- Test: when policy equals reference, the loss is log 2
+- Check the gradient raises the chosen answer and lowers the rejected one
+:::
+
+::: decision
+choose: DPO
+over: PPO-style RLHF
+when: You have a fixed preference dataset and limited infrastructure
+because: One stable loss, no reward model or sampling loop, and similar quality offline.
+:::
+
+::: decision
+choose: RL against a verifier
+over: A learned reward model
+when: Answers can be checked automatically: maths, code with tests
+because: A checker can't be flattered, so there's nothing to hack on correctness.
+:::
+
+::: card
+What is the KL penalty in RLHF for?
+[x] Keeping the model where the reward model is reliable
+[ ] Speeding up training
+[ ] Shortening answers
+[ ] Saving memory
+---
+It's the leash against reward hacking.
+:::
+
+::: card
+What does DPO remove from the RLHF pipeline?
+[x] The reward model and the RL sampling loop
+[ ] The preference data
+[ ] SFT
+[ ] The reference model
+---
+It trains on pairs directly, against a frozen reference.
+:::
+
+::: card
+Reward rises while human ratings fall. What's happening?
+[x] Reward hacking
+[ ] Normal convergence
+[ ] Underfitting
+[ ] A data loader bug
+---
+The proxy and the goal have come apart.
+:::
+
+::: card
+DPO loss when the policy equals the reference?
+[x] log 2
+[ ] 0
+[ ] 1
+[ ] Infinity
+---
+The margin is zero, and −log σ(0) = log 2.
+:::
+
+::: deeper
+- [Training language models to follow instructions (InstructGPT)](https://arxiv.org/abs/2203.02155)
+- [Direct Preference Optimization (Rafailov et al.)](https://arxiv.org/abs/2305.18290)
+:::

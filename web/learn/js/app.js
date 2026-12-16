@@ -147,14 +147,14 @@ function weekBar(week) {
 // ---- Today ----------------------------------------------------------------
 
 async function viewToday() {
-  C = await loadCurriculum();
-  const done = C.sessions.filter((s) => status(s.id) === 'done').length;
+  C = await loadCurriculum(store.settings().path);
+  const done = C.inPath.filter((s) => status(s.id) === 'done').length;
   const due = store.dueCards().length;
   const next = nextUp();
   const week = C.weeks.find((w) => w.n === (next?.week || C.weeks.length)) || C.weeks[0];
   const weekDone = week.sessions.filter((id) => status(id) === 'done').length;
   const parts = [
-    h('div', { class: 'kicker' }, h('span', {}, `Week ${week.n} · ${week.title}`), h('span', {}, `${weekDone}/${week.sessions.length}`)),
+    h('div', { class: 'kicker' }, h('span', {}, `${C.current.short} · Week ${week.n} · ${week.title}`), h('span', {}, `${weekDone}/${week.sessions.length}`)),
     weekBar(week),
   ];
 
@@ -189,7 +189,7 @@ async function viewToday() {
       { class: 'tiles' },
       h('a', { class: `tile${due ? ' hot' : ''}`, href: '#/review' }, h('b', {}, due), h('span', {}, due === 1 ? 'card due' : 'cards due')),
       h('div', { class: 'tile' }, h('b', {}, store.streak()), h('span', {}, 'day streak')),
-      h('a', { class: 'tile', href: '#/map' }, h('b', {}, done), h('span', {}, `of ${C.sessions.length} done`)),
+      h('a', { class: 'tile', href: '#/map' }, h('b', {}, done), h('span', {}, `of ${C.inPath.length} done`)),
     ),
   );
   shell('today', ...parts);
@@ -198,7 +198,7 @@ async function viewToday() {
 // ---- Map: one week per screen ---------------------------------------------
 
 async function viewMap() {
-  C = await loadCurriculum();
+  C = await loadCurriculum(store.settings().path);
   const fallback = nextUp()?.week || 1;
   let n = Number(sessionStorage.getItem('mapWeek')) || fallback;
   const show = () => {
@@ -228,7 +228,29 @@ async function viewMap() {
     );
     const stage = shell(
       'map',
-      h('div', { class: 'pagehead' }, h('h1', {}, 'Map'), h('span', { class: 'count' }, `${C.sessions.filter((s) => status(s.id) === 'done').length}/${C.sessions.length} done`)),
+      h(
+        'div',
+        { class: 'pagehead' },
+        h('h1', {}, 'Map'),
+        h(
+          'div',
+          { class: 'seg' },
+          C.paths.map((p) =>
+            h(
+              'button',
+              {
+                class: p.id === C.current.id ? 'on' : '',
+                onclick: () => {
+                  store.setSetting('path', p.id);
+                  sessionStorage.removeItem('mapWeek');
+                  viewMap();
+                },
+              },
+              p.short,
+            ),
+          ),
+        ),
+      ),
       strip,
       h(
         'div',
@@ -247,7 +269,7 @@ async function viewMap() {
 // ---- a session's front page -----------------------------------------------
 
 async function viewIntro(id) {
-  C = await loadCurriculum();
+  C = await loadCurriculum(store.settings().path);
   const meta = C.byId[id];
   if (!meta) return go('#/map');
   const t = track(meta.track);
@@ -301,7 +323,7 @@ async function viewIntro(id) {
 // ---- the player -----------------------------------------------------------
 
 async function viewPlay(id) {
-  C = await loadCurriculum();
+  C = await loadCurriculum(store.settings().path);
   const meta = C.byId[id];
   if (!ready(meta)) return go('#/map');
   const lesson = await loadLesson(id);
@@ -334,7 +356,7 @@ async function cardsFor(ids) {
 // #/review shows what's due; #/review/go runs the due cards; #/review/practice
 // runs a few anyway; #/review/<session> is a warm-up before that session.
 async function viewReview(arg) {
-  C = await loadCurriculum();
+  C = await loadCurriculum(store.settings().path);
   const all = Object.keys(store.get().cards);
   const due = store.dueCards();
   if (arg) {
@@ -378,8 +400,8 @@ async function viewReview(arg) {
 // ---- the Decision Book: one entry per screen ------------------------------
 
 async function viewBook() {
-  C = await loadCurriculum();
-  const done = C.path.filter((p) => status(p.id) === 'done').map((p) => p.id);
+  C = await loadCurriculum(store.settings().path);
+  const done = C.sessions.filter((s) => status(s.id) === 'done').map((s) => s.id);
   const entries = [];
   const docs = [];
   for (const id of done) {
